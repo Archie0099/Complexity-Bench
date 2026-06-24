@@ -1,0 +1,14 @@
+{
+  "name": "complexity-bench",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Empirical algorithmic-complexity bench - measure growth, don't guess it. Zero dependencies; runs with bare Node.",
+  "scripts": {
+    "build": "node build/build.mjs",
+    "test": "node --test",
+    "verify": "node verify.js",
+    "drift": "node build/assert-no-drift.mjs",
+    "check": "node build/build.mjs && node verify.js"
+  }
+}

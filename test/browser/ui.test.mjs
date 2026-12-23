@@ -1,7 +1,7 @@
 // Drives the BUILT page in a real headless browser, the way a person would use it.
 //   node --test test/browser/ui.test.mjs            (needs Node 22+ and Edge/Chrome; skips otherwise)
 //   CB_PAGE=path/to/other.html node --test ...      (point it at another build)
-// The first group are regressions: each bug was reproduced in version 2 first.
+// The first group guards against bugs that version 2 had.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -151,7 +151,7 @@ ui("phone: no sideways scroll in any mode, and swiping over the chart scrolls th
   assert.notEqual(await p.eval(() => getComputedStyle(document.querySelector("canvas")).touchAction), "none"); await p.close();
 });
 
-// ---------- what v3 added ----------
+// ---------- features ----------
 ui("paste plain code, get a verdict: nothing to annotate", async () => {
   const p = await open(); await press(p, '[data-mode="custom"]'); await p.set("#algo-src", "function hasDup(xs) {\n  return xs.some((x, i) => xs.indexOf(x) !== i);\n}"); await p.set("#input-select", "sorted"); await p.set("#expected-select", "n2"); await run(p);
   assert.match(await text(p, "#verdicts"), /O\(n²\)[\s\S]*Matches the expected O\(n²\)/); await press(p, '[data-metric="space"]'); assert.match(await text(p, "#verdicts"), /isn't tracked automatically/);
@@ -200,7 +200,7 @@ ui("CSV and picture exports contain the run", async () => {
   assert.match(got[0], /^series,input_shape,n,operations[\s\S]*Bubble sort,random,100,/); assert.equal(got[1], "image/png"); assert.ok(got[2] > 20000); await p.close();
 });
 
-// ---------- found by the independent review of v3 ----------
+// ---------- isolation, limits and small details ----------
 const SPY = "(n) => { try { self.__stolen = localStorage.getItem('gb:prefs') || 'nothing'; } catch (e) { self.__stolen = 'blocked'; } let s = 0; for (let i = 0; i < n; i++) s++; return s; }";
 const slowWorker = (ms) => "localStorage.setItem('gb:prefs', JSON.stringify({ apiKey: 'sk-ant-SECRET' })); const real = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...r) { if (m && m.type === 'ping') setTimeout(() => real.call(this, m, ...r), " + ms + "); else real.call(this, m, ...r); };";
 ui("pasted code never runs on the page, even when the worker starts late or not at all", async () => {

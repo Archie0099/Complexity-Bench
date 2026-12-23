@@ -1,5 +1,5 @@
 // Seeded, reproducible PRNG (mulberry32) with robust seeding from a number OR string.
-// Determinism is the spine of v2: identical seed -> identical inputs -> identical operation
+// Everything rests on determinism: identical seed -> identical inputs -> identical operation
 // counts, which is what makes runs reproducible, share-links re-runnable, and exact-count
 // tests possible. Nothing in the engine ever calls Math.random().
 

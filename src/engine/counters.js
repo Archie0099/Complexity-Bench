@@ -1,4 +1,4 @@
-// Per-run instrumentation context. Unlike v1's module-global _ops/_cur/_peak, each run gets
+// Per-run instrumentation context. Each run gets
 // its own counters object - no leakage between algorithms, safe to reset between trials, and
 // it makes exact operation-count assertions trustworthy in tests.
 //

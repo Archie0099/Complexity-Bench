@@ -23,9 +23,9 @@ Open the live demo, or download `index.html` and open it in a browser. It is one
 
 ## How it works
 
-1. **Count and time separately.** Operations are counted on an instrumented copy of the code. Time is measured on a clean copy with the counters removed, in rounds across all sizes, keeping the fastest repeat.
-2. **Fit whole formulas.** Real code has set-up costs and smaller terms, so each class is fitted as a leading term plus up to two smaller ones. Extra terms have to earn their place.
-3. **Say how sure it is.** The percentages are checked against thousands of functions whose growth is known in advance. When it says it is at least 90 percent sure, it was wrong about 1 time in 100 in that test.
+1. **Count and time separately:** Operations are counted on an instrumented copy of the code. Time is measured on a clean copy with the counters removed, in rounds across all sizes, keeping the fastest repeat.
+2. **Fit whole formulas:** Real code has set-up costs and smaller terms, so each class is fitted as a leading term plus up to two smaller ones. Extra terms have to earn their place.
+3. **Say how sure it is:** The percentages are checked against thousands of functions whose growth is known in advance. When it says it is at least 90 percent sure, it was wrong about 1 time in 100 in that test.
 
 Everything runs in a Web Worker, so the page stays responsive and Stop always works, even on an infinite loop. The source is plain JavaScript modules with no framework and no dependencies. A short Node script bundles them into the single page.
 

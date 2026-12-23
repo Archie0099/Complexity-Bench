@@ -1,10 +1,10 @@
 import { offlineInsight } from "./offline.js";
 import { buildInsightPrompt } from "./prompt.js";
-import { callClaude } from "./client.js";
+import { askModel } from "./client.js";
 import { MODEL_CHOICES, DEFAULT_MODEL } from "../shared/constants.js";
 
 // The AI insight panel. Offline-first: the deterministic explanation always shows immediately; if a
-// key is present, "Explain with AI" streams a Claude explanation of the SAME measured result and
+// key is present, "Explain with AI" streams a model's explanation of the SAME measured result and
 // falls back to the offline text on any error. The verdict is never touched by this layer.
 
 let curFacts = null, curKey = "", reqId = 0, aiPrefs = null, savePrefsFn = null, abortCtl = null;
@@ -18,14 +18,14 @@ export function setupAI(opts) {
   if (!card || !host) return;
   host.innerHTML =
     '<p class="ai-text" id="ai-text" aria-live="polite"></p>' +
-    '<details class="more" id="ai-more"><summary>Ask Claude to explain it (needs your own Anthropic API key)</summary>' +
+    '<details class="more" id="ai-more"><summary>Ask AI to explain it (needs your own API key)</summary>' +
       '<div class="ai-form">' +
         '<div><label for="ai-key">API key</label><input type="password" id="ai-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></div>' +
         '<div><label for="ai-model">Model</label><select id="ai-model"></select></div>' +
         '<button class="btn btn-ghost" id="ai-explain" type="button" disabled>Explain</button>' +
       "</div>" +
       '<label class="check"><input type="checkbox" id="ai-remember"><span>Remember the key in this browser</span></label>' +
-      '<p class="hint">Only the measured results are sent, never your code. The verdict stays the measured one. The key goes to Anthropic with the request and nowhere else.</p>' +
+      '<p class="hint">Only the measured results are sent, never your code. The verdict stays the measured one. Works with an Anthropic API key, which is sent to Anthropic with the request and nowhere else.</p>' +
     "</details>";
   badge = document.getElementById("ai-badge"); textEl = document.getElementById("ai-text");
   explainBtn = document.getElementById("ai-explain"); keyInput = document.getElementById("ai-key");
@@ -67,20 +67,20 @@ async function explain() {
   abortCtl = new AbortController();
   const mine = ++reqId, current = () => mine === reqId;
   const { system, user } = buildInsightPrompt(curFacts);
-  badge.textContent = "Claude is writing…"; badge.className = "ai-badge live"; textEl.textContent = "";
+  badge.textContent = "AI is writing…"; badge.className = "ai-badge live"; textEl.textContent = "";
   explainBtn.disabled = true;
   let started = false;
   try {
-    await callClaude({
+    await askModel({
       apiKey: key, model: modelSel.value, system, user, signal: abortCtl.signal,
       onDelta: (t) => { if (!current()) return; if (!started) { textEl.textContent = ""; started = true; } textEl.textContent += t; }
     });
     if (!current()) return;
-    badge.textContent = "written by Claude"; badge.className = "ai-badge live";
+    badge.textContent = "written by AI"; badge.className = "ai-badge live";
   } catch (e) {
     if (!current()) return;
     textEl.textContent = offlineInsight(curFacts);
-    badge.textContent = /401|403/.test(e && e.message) ? "that key was not accepted" : /429/.test(e && e.message) ? "rate limited, try again shortly" : "Claude is unavailable, showing the offline text"; badge.className = "ai-badge";
+    badge.textContent = /401|403/.test(e && e.message) ? "that key was not accepted" : /429/.test(e && e.message) ? "rate limited, try again shortly" : "AI is unavailable, showing the offline text"; badge.className = "ai-badge";
   } finally {
     if (current()) explainBtn.disabled = false;
   }

@@ -1,20 +1,20 @@
-import { ANTHROPIC_ENDPOINT, ANTHROPIC_VERSION, DEFAULT_MODEL } from "../shared/constants.js";
+import { AI_ENDPOINT, AI_API_VERSION, DEFAULT_MODEL } from "../shared/constants.js";
 
-// The ONLY network call in the whole codebase. Streams a Claude response over SSE. Bring-your-own
+// The ONLY network call in the whole codebase. Streams the model's answer over SSE. Bring-your-own
 // key (sent in the x-api-key header, never in the body or any log). AbortController-cancellable.
 // fetchImpl is injectable so the streaming + header behaviour can be unit-tested with no network.
-export async function callClaude(opts) {
+export async function askModel(opts) {
   const { apiKey, model = DEFAULT_MODEL, system, user, onDelta, signal, maxTokens = 600, fetchImpl } = opts || {};
   if (!apiKey) throw new Error("No API key provided.");
   const doFetch = fetchImpl || (typeof fetch !== "undefined" ? fetch : null);
   if (!doFetch) throw new Error("fetch is unavailable in this environment.");
 
-  const res = await doFetch(ANTHROPIC_ENDPOINT, {
+  const res = await doFetch(AI_ENDPOINT, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-api-key": apiKey,
-      "anthropic-version": ANTHROPIC_VERSION,
+      "anthropic-version": AI_API_VERSION,
       "anthropic-dangerous-direct-browser-access": "true"   // required for client-side CORS
     },
     body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: user }], stream: true }),
@@ -23,7 +23,7 @@ export async function callClaude(opts) {
 
   if (!res.ok) {
     let detail = ""; try { detail = (await res.text()).slice(0, 200); } catch { /* ignore */ }
-    throw new Error("Claude API error " + res.status + (detail ? ": " + detail : ""));
+    throw new Error("AI service error " + res.status + (detail ? ": " + detail : ""));
   }
 
   const reader = res.body.getReader();

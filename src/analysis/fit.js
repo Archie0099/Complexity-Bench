@@ -14,7 +14,7 @@ import { linreg, mean, t95 } from "./stats.js";
 // cache, the clock speed drifts. Those bends are smooth, not random, so a flexible formula would happily
 // "explain" them as extra terms or an exotic class. For time, then: differences under a few percent are
 // not evidence, the only smaller term allowed is a fixed start-up cost, and exotic classes and extra
-// knobs need far stronger proof. (Checked on ~150 real browser runs; see bench/README.md.)
+// knobs need far stronger proof. (Checked against real browser timings: bench/README.md.)
 export const TIME = { floor: 0.1, exoticPrior: 0.1, perKnob: 2, minLead: 0.3 };
 export const TUNING = {
   temperature: 1.3,     // softens scores into percentages…

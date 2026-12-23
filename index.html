@@ -423,7 +423,7 @@ footer.site{ margin-top:26px; color:var(--faint); font-size:13px; }
 "use strict";
 // ==== src/engine/rng.js ====
 // Seeded, reproducible PRNG (mulberry32) with robust seeding from a number OR string.
-// Determinism is the spine of v2: identical seed -> identical inputs -> identical operation
+// Everything rests on determinism: identical seed -> identical inputs -> identical operation
 // counts, which is what makes runs reproducible, share-links re-runnable, and exact-count
 // tests possible. Nothing in the engine ever calls Math.random().
 
@@ -1574,7 +1574,7 @@ const numbers = {
 
 // The category order defines the catalogue order; ids within each category are concatenated
 // automatically, so there is no hand-maintained order list that can drift out of sync with
-// the algorithm definitions (a real maintenance hazard in v1).
+// the algorithm definitions.
 const CATEGORIES = [arrays, searching, hashing, sorting, trees, recursion, matrices, graphs, strings, numbers, amortized];
 
 const ALGOS = Object.freeze(Object.assign({}, ...CATEGORIES));
@@ -1613,7 +1613,7 @@ function getCatalog() {
 
 
 // ==== src/engine/counters.js ====
-// Per-run instrumentation context. Unlike v1's module-global _ops/_cur/_peak, each run gets
+// Per-run instrumentation context. Each run gets
 // its own counters object - no leakage between algorithms, safe to reset between trials, and
 // it makes exact operation-count assertions trustworthy in tests.
 //
@@ -1933,13 +1933,13 @@ const SHARE_VERSION = 2;             // URL-share payload format
 const DEFAULT_SEED = 1234567;        // default reproducible seed (any 32-bit int)
 
 // --- AI layer (the entire network surface of the app) ---
-const ANTHROPIC_ENDPOINT = "https://api.anthropic.com/v1/messages";
-const ANTHROPIC_VERSION = "2023-06-01";
+const AI_ENDPOINT = "https://api.anthropic.com/v1/messages";
+const AI_API_VERSION = "2023-06-01";
 const DEFAULT_MODEL = "claude-opus-4-8";   // explains the measured verdict; never decides it
 const CHEAP_MODEL = "claude-haiku-4-5";    // cheaper option, same role
 const MODEL_CHOICES = [
-  { id: DEFAULT_MODEL, label: "Claude Opus 4.8 - most capable" },
-  { id: CHEAP_MODEL, label: "Claude Haiku 4.5 - fast & cheap" }
+  { id: DEFAULT_MODEL, label: "Most capable" },
+  { id: CHEAP_MODEL, label: "Fast and cheap" }
 ];
 
 
@@ -2248,7 +2248,7 @@ self.onmessage = async (e) => {
 "use strict";
 // ==== src/engine/rng.js ====
 // Seeded, reproducible PRNG (mulberry32) with robust seeding from a number OR string.
-// Determinism is the spine of v2: identical seed -> identical inputs -> identical operation
+// Everything rests on determinism: identical seed -> identical inputs -> identical operation
 // counts, which is what makes runs reproducible, share-links re-runnable, and exact-count
 // tests possible. Nothing in the engine ever calls Math.random().
 
@@ -3399,7 +3399,7 @@ const numbers = {
 
 // The category order defines the catalogue order; ids within each category are concatenated
 // automatically, so there is no hand-maintained order list that can drift out of sync with
-// the algorithm definitions (a real maintenance hazard in v1).
+// the algorithm definitions.
 const CATEGORIES = [arrays, searching, hashing, sorting, trees, recursion, matrices, graphs, strings, numbers, amortized];
 
 const ALGOS = Object.freeze(Object.assign({}, ...CATEGORIES));
@@ -3438,7 +3438,7 @@ function getCatalog() {
 
 
 // ==== src/engine/counters.js ====
-// Per-run instrumentation context. Unlike v1's module-global _ops/_cur/_peak, each run gets
+// Per-run instrumentation context. Each run gets
 // its own counters object - no leakage between algorithms, safe to reset between trials, and
 // it makes exact operation-count assertions trustworthy in tests.
 //
@@ -3758,13 +3758,13 @@ const SHARE_VERSION = 2;             // URL-share payload format
 const DEFAULT_SEED = 1234567;        // default reproducible seed (any 32-bit int)
 
 // --- AI layer (the entire network surface of the app) ---
-const ANTHROPIC_ENDPOINT = "https://api.anthropic.com/v1/messages";
-const ANTHROPIC_VERSION = "2023-06-01";
+const AI_ENDPOINT = "https://api.anthropic.com/v1/messages";
+const AI_API_VERSION = "2023-06-01";
 const DEFAULT_MODEL = "claude-opus-4-8";   // explains the measured verdict; never decides it
 const CHEAP_MODEL = "claude-haiku-4-5";    // cheaper option, same role
 const MODEL_CHOICES = [
-  { id: DEFAULT_MODEL, label: "Claude Opus 4.8 - most capable" },
-  { id: CHEAP_MODEL, label: "Claude Haiku 4.5 - fast & cheap" }
+  { id: DEFAULT_MODEL, label: "Most capable" },
+  { id: CHEAP_MODEL, label: "Fast and cheap" }
 ];
 
 
@@ -4171,7 +4171,7 @@ function aicc(N, rss, p) {
 // cache, the clock speed drifts. Those bends are smooth, not random, so a flexible formula would happily
 // "explain" them as extra terms or an exotic class. For time, then: differences under a few percent are
 // not evidence, the only smaller term allowed is a fixed start-up cost, and exotic classes and extra
-// knobs need far stronger proof. (Checked on ~150 real browser runs; see bench/README.md.)
+// knobs need far stronger proof. (Checked against real browser timings: bench/README.md.)
 const TIME = { floor: 0.1, exoticPrior: 0.1, perKnob: 2, minLead: 0.3 };
 const TUNING = {
   temperature: 1.3,     // softens scores into percentages…
@@ -4656,21 +4656,21 @@ function buildInsightPrompt(facts) {
 
 // ==== src/ai/client.js ====
 
-// The ONLY network call in the whole codebase. Streams a Claude response over SSE. Bring-your-own
+// The ONLY network call in the whole codebase. Streams the model's answer over SSE. Bring-your-own
 // key (sent in the x-api-key header, never in the body or any log). AbortController-cancellable.
 // fetchImpl is injectable so the streaming + header behaviour can be unit-tested with no network.
-async function callClaude(opts) {
+async function askModel(opts) {
   const { apiKey, model = DEFAULT_MODEL, system, user, onDelta, signal, maxTokens = 600, fetchImpl } = opts || {};
   if (!apiKey) throw new Error("No API key provided.");
   const doFetch = fetchImpl || (typeof fetch !== "undefined" ? fetch : null);
   if (!doFetch) throw new Error("fetch is unavailable in this environment.");
 
-  const res = await doFetch(ANTHROPIC_ENDPOINT, {
+  const res = await doFetch(AI_ENDPOINT, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-api-key": apiKey,
-      "anthropic-version": ANTHROPIC_VERSION,
+      "anthropic-version": AI_API_VERSION,
       "anthropic-dangerous-direct-browser-access": "true"   // required for client-side CORS
     },
     body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: user }], stream: true }),
@@ -4679,7 +4679,7 @@ async function callClaude(opts) {
 
   if (!res.ok) {
     let detail = ""; try { detail = (await res.text()).slice(0, 200); } catch { /* ignore */ }
-    throw new Error("Claude API error " + res.status + (detail ? ": " + detail : ""));
+    throw new Error("AI service error " + res.status + (detail ? ": " + detail : ""));
   }
 
   const reader = res.body.getReader();
@@ -4718,7 +4718,7 @@ async function callClaude(opts) {
 // ==== src/ai/insight.js ====
 
 // The AI insight panel. Offline-first: the deterministic explanation always shows immediately; if a
-// key is present, "Explain with AI" streams a Claude explanation of the SAME measured result and
+// key is present, "Explain with AI" streams a model's explanation of the SAME measured result and
 // falls back to the offline text on any error. The verdict is never touched by this layer.
 
 let curFacts = null, curKey = "", reqId = 0, aiPrefs = null, savePrefsFn = null, abortCtl = null;
@@ -4732,14 +4732,14 @@ function setupAI(opts) {
   if (!card || !host) return;
   host.innerHTML =
     '<p class="ai-text" id="ai-text" aria-live="polite"></p>' +
-    '<details class="more" id="ai-more"><summary>Ask Claude to explain it (needs your own Anthropic API key)</summary>' +
+    '<details class="more" id="ai-more"><summary>Ask AI to explain it (needs your own API key)</summary>' +
       '<div class="ai-form">' +
         '<div><label for="ai-key">API key</label><input type="password" id="ai-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></div>' +
         '<div><label for="ai-model">Model</label><select id="ai-model"></select></div>' +
         '<button class="btn btn-ghost" id="ai-explain" type="button" disabled>Explain</button>' +
       "</div>" +
       '<label class="check"><input type="checkbox" id="ai-remember"><span>Remember the key in this browser</span></label>' +
-      '<p class="hint">Only the measured results are sent, never your code. The verdict stays the measured one. The key goes to Anthropic with the request and nowhere else.</p>' +
+      '<p class="hint">Only the measured results are sent, never your code. The verdict stays the measured one. Works with an Anthropic API key, which is sent to Anthropic with the request and nowhere else.</p>' +
     "</details>";
   badge = document.getElementById("ai-badge"); textEl = document.getElementById("ai-text");
   explainBtn = document.getElementById("ai-explain"); keyInput = document.getElementById("ai-key");
@@ -4781,20 +4781,20 @@ async function explain() {
   abortCtl = new AbortController();
   const mine = ++reqId, current = () => mine === reqId;
   const { system, user } = buildInsightPrompt(curFacts);
-  badge.textContent = "Claude is writing…"; badge.className = "ai-badge live"; textEl.textContent = "";
+  badge.textContent = "AI is writing…"; badge.className = "ai-badge live"; textEl.textContent = "";
   explainBtn.disabled = true;
   let started = false;
   try {
-    await callClaude({
+    await askModel({
       apiKey: key, model: modelSel.value, system, user, signal: abortCtl.signal,
       onDelta: (t) => { if (!current()) return; if (!started) { textEl.textContent = ""; started = true; } textEl.textContent += t; }
     });
     if (!current()) return;
-    badge.textContent = "written by Claude"; badge.className = "ai-badge live";
+    badge.textContent = "written by AI"; badge.className = "ai-badge live";
   } catch (e) {
     if (!current()) return;
     textEl.textContent = offlineInsight(curFacts);
-    badge.textContent = /401|403/.test(e && e.message) ? "that key was not accepted" : /429/.test(e && e.message) ? "rate limited, try again shortly" : "Claude is unavailable, showing the offline text"; badge.className = "ai-badge";
+    badge.textContent = /401|403/.test(e && e.message) ? "that key was not accepted" : /429/.test(e && e.message) ? "rate limited, try again shortly" : "AI is unavailable, showing the offline text"; badge.className = "ai-badge";
   } finally {
     if (current()) explainBtn.disabled = false;
   }
@@ -4802,7 +4802,7 @@ async function explain() {
 
 
 // ==== src/ui/format.js ====
-// Number/time formatters for the instrument-panel readouts (carried over from v1).
+// Number/time formatters for the instrument-panel readouts.
 
 function fmtSI(v) {
   if (!isFinite(v)) return "∞";
@@ -4848,8 +4848,7 @@ function fmtInt(v) { return Math.round(v).toLocaleString("en-US"); }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
 
 // Read a list of sizes the way people type them: "1000, 2k, 1e4, 2^10, 1_000". Returns the usable
-// sizes (sorted, unique) plus whatever could not be understood, so nothing is silently mangled
-// ("1e3" used to be read as n=1).
+// sizes (sorted, unique) plus whatever could not be understood, so nothing is silently mangled.
 function parseSizes(str) {
   const sizes = new Set(), bad = [];
   for (const tok of String(str || "").split(/[\s,;]+/)) {

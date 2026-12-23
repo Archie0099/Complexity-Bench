@@ -1,4 +1,4 @@
-// Number/time formatters for the instrument-panel readouts (carried over from v1).
+// Number/time formatters for the instrument-panel readouts.
 
 export function fmtSI(v) {
   if (!isFinite(v)) return "∞";
@@ -44,8 +44,7 @@ export function fmtInt(v) { return Math.round(v).toLocaleString("en-US"); }
 export function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
 
 // Read a list of sizes the way people type them: "1000, 2k, 1e4, 2^10, 1_000". Returns the usable
-// sizes (sorted, unique) plus whatever could not be understood, so nothing is silently mangled
-// ("1e3" used to be read as n=1).
+// sizes (sorted, unique) plus whatever could not be understood, so nothing is silently mangled.
 export function parseSizes(str) {
   const sizes = new Set(), bad = [];
   for (const tok of String(str || "").split(/[\s,;]+/)) {

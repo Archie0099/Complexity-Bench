@@ -1,5 +1,5 @@
-// Does every library algorithm compute the RIGHT ANSWER? (v2 only checked operation counts, so an
-// algorithm could be wrong, or not be the algorithm it claimed to be, without any test noticing.)
+// Does every library algorithm compute the RIGHT ANSWER? (Right operation
+// counts are not enough: a wrong algorithm can have those too.)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ALGOS, ORDER, makeRng, makeCounters, getCatalog } from "../src/engine/engine-entry.js";

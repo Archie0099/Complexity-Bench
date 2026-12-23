@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { offlineInsight } from "../src/ai/offline.js";
 import { buildInsightPrompt, SYSTEM_PROMPT } from "../src/ai/prompt.js";
-import { callClaude } from "../src/ai/client.js";
+import { askModel } from "../src/ai/client.js";
 
 const FACTS = {
   metric: "ops", dist: "random", mode: "library",
@@ -68,7 +68,7 @@ test("client streams deltas, sends correct headers/model, and keeps the key out 
   let captured = null;
   const fakeFetch = async (url, opts) => { captured = { url, opts }; return { ok: true, status: 200, body: streamOf(SSE_OK) }; };
   const deltas = [];
-  const out = await callClaude({ apiKey: "sk-test-123", model: "claude-opus-4-8", system: "s", user: "u", onDelta: (t) => deltas.push(t), fetchImpl: fakeFetch });
+  const out = await askModel({ apiKey: "sk-test-123", model: "claude-opus-4-8", system: "s", user: "u", onDelta: (t) => deltas.push(t), fetchImpl: fakeFetch });
   assert.equal(out, "Hello world");
   assert.deepEqual(deltas, ["Hello ", "world"]);
   assert.equal(captured.url, "https://api.anthropic.com/v1/messages");
@@ -85,25 +85,25 @@ test("client parses CRLF framing and flushes a final event with no trailing blan
   const crlf =
     'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"CR "}}\r\n\r\n' +
     'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"LF"}}\r\n\r\n';
-  assert.equal(await callClaude({ apiKey: "k", user: "u", fetchImpl: async () => ({ ok: true, status: 200, body: streamOf(crlf) }) }), "CR LF");
+  assert.equal(await askModel({ apiKey: "k", user: "u", fetchImpl: async () => ({ ok: true, status: 200, body: streamOf(crlf) }) }), "CR LF");
 
   const noTrailingBlank =
     'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"HEAD "}}\n\n' +
     'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"TAIL"}}';
-  assert.equal(await callClaude({ apiKey: "k", user: "u", fetchImpl: async () => ({ ok: true, status: 200, body: streamOf(noTrailingBlank) }) }), "HEAD TAIL");
+  assert.equal(await askModel({ apiKey: "k", user: "u", fetchImpl: async () => ({ ok: true, status: 200, body: streamOf(noTrailingBlank) }) }), "HEAD TAIL");
 });
 
 test("client throws on a non-200 response", async () => {
   const fakeFetch = async () => ({ ok: false, status: 401, text: async () => "unauthorized" });
-  await assert.rejects(() => callClaude({ apiKey: "k", user: "u", fetchImpl: fakeFetch }), /401/);
+  await assert.rejects(() => askModel({ apiKey: "k", user: "u", fetchImpl: fakeFetch }), /401/);
 });
 
 test("client throws on a refusal stop reason", async () => {
   const refusal = 'data: {"type":"message_delta","delta":{"stop_reason":"refusal"}}\n\n';
   const fakeFetch = async () => ({ ok: true, status: 200, body: streamOf(refusal) });
-  await assert.rejects(() => callClaude({ apiKey: "k", user: "u", fetchImpl: fakeFetch }), /declined/);
+  await assert.rejects(() => askModel({ apiKey: "k", user: "u", fetchImpl: fakeFetch }), /declined/);
 });
 
 test("client requires an API key", async () => {
-  await assert.rejects(() => callClaude({ user: "u" }), /key/i);
+  await assert.rejects(() => askModel({ user: "u" }), /key/i);
 });

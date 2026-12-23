@@ -1,4 +1,4 @@
-// One test per finding of the independent review of v3. Each failed before its fix.
+// Awkward cases: hiccups, huge sizes, hidden loops, caches, odd syntax, damaged files.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runBenchmark, getCatalog } from "../src/engine/engine-entry.js";

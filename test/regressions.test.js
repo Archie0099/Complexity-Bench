@@ -1,5 +1,5 @@
-// One test per bug found in the v2 audit. Each was reproduced against v2 first and FAILS on the v2
-// source (run it there with: git worktree add ../v2 996ed7d && cp test/regressions.test.js ../v2/test/).
+// Bugs that version 2 had, one test each. All of them fail on the version 2 source:
+//   git worktree add ../v2 996ed7d && cp test/regressions.test.js ../v2/test/
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

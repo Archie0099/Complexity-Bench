@@ -108,6 +108,7 @@ export async function launch() {
     async close() {
       await Promise.race([send("Browser.close").catch(() => {}), wait(1500)]);     // it may hang up without answering
       ws.close(); await wait(300); if (proc.exitCode === null) proc.kill();
+      proc.unref();                                      // a browser that will not die must not keep the tests from ending
       for (let i = 0; i < 10; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { await wait(200); } }
     }
   };

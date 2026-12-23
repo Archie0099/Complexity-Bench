@@ -174,7 +174,7 @@ test("head-to-head compare picks the better-scaling series", async () => {
   assert.equal(cmp.scalesBetter, "A", "merge sort scales better than bubble sort");
 });
 
-// ---------- what v3 added ----------
+// ---------- whole formulas, confidence, warnings, ranking ----------
 const gauss = (r) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
 
 test("set-up costs and smaller terms do not fool the classifier", () => {
@@ -210,7 +210,7 @@ test("the 95% band contains its own curve and covers the truth about 95% of the 
   }
   assert.ok(hit / T > 0.92 && hit / T < 0.98, "coverage " + (100 * hit / T).toFixed(1) + "% of " + T);
   const expo = fitSeries(synth((n) => 2 ** n, [10, 12, 14, 16, 18, 20]), "ops"), b = confidenceBand(expo);
-  assert.ok(b.hi(20) / b.lo(20) < 1.05, "an exact 2ⁿ has a razor-thin band (v2's was up to 50x wide)");
+  assert.ok(b.hi(20) / b.lo(20) < 1.05, "an exact 2ⁿ has a razor-thin band");
 });
 
 test("doubling factor and forecast come with sensible numbers and ranges", () => {

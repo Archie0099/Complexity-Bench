@@ -34,7 +34,7 @@ export function assertNoScriptClose(code, label) {
 }
 
 // The whole offline-safety contract, enforced on the FINAL document. Storage (localStorage /
-// IndexedDB) is allowed in v2; everything below is a genuinely-external or second-network vector.
+// IndexedDB) is allowed; everything below is a genuinely-external or second-network vector.
 export function assertSelfContained(html) {
   const bad = [
     [/<script[^>]+\bsrc\s*=/i, "external <script src=>"],
@@ -50,7 +50,7 @@ export function assertSelfContained(html) {
   ];
   for (const [re, msg] of bad) if (re.test(html)) throw new Error(`not self-contained: found ${msg}`);
 
-  // The only network host allowed anywhere in the document is the Anthropic API (the AI layer).
+  // The only network host allowed anywhere in the document is the AI explanation's API.
   const hosts = new Set();
   for (const m of html.matchAll(/https?:\/\/([^/\s"'`);]+)/g)) hosts.add(m[1]);
   for (const h of hosts) if (h !== "api.anthropic.com") throw new Error(`unexpected network host in bundle: ${h} (only api.anthropic.com is allowed)`);

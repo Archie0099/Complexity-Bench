@@ -12,7 +12,7 @@ import { numbers } from "./numbers.js";
 
 // The category order defines the catalogue order; ids within each category are concatenated
 // automatically, so there is no hand-maintained order list that can drift out of sync with
-// the algorithm definitions (a real maintenance hazard in v1).
+// the algorithm definitions.
 const CATEGORIES = [arrays, searching, hashing, sorting, trees, recursion, matrices, graphs, strings, numbers, amortized];
 
 export const ALGOS = Object.freeze(Object.assign({}, ...CATEGORIES));

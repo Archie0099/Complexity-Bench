@@ -35,7 +35,7 @@ test("engine bundle is import/export-free, syntactically valid, and runs", async
   nodeCheck(code);
   new Function(code)();
   const E = globalThis.__E1__;
-  assert.equal(E.getCatalog().length, 31);
+  assert.equal(E.getCatalog().length, 44);
   const out = await E.runBenchmark({ tasks: [{ algoId: "array-sum", key: "A" }], sizes: [1000, 2000], dist: "random", trials: 1, seed: 1 }, {});
   assert.equal(out.results[0].points.length, 2);
   assert.equal(out.results[0].points[0].ops, 1000);

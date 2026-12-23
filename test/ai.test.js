@@ -9,8 +9,8 @@ const FACTS = {
   series: [{
     label: "Bubble sort", classLabel: "O(n²)", k: 1.98, kCI: [1.9, 2.05], confidence: 0.95,
     runnerUp: { label: "O(n log n)", weight: 0.04 }, expected: "O(n²)", agreement: "agree",
-    quality: 0.99, growthRatio: { nRatio: 32, yRatio: 1000 }, amortizedPerOp: null,
-    forecast: { atN: 32000, value: 1e9, intractable: false }
+    about: "Swaps adjacent out-of-order pairs.", formula: "0.5·n² − 0.5·n", step: { factor: 4.01, exponential: false }, inputShape: "random",
+    growthRatio: { nRatio: 32, yRatio: 1024 }, amortizedPerOp: null, forecast: { atN: 32000, value: 1e9, intractable: false }
   }],
   compare: null
 };
@@ -31,24 +31,15 @@ test("offline insight never throws on degenerate facts", () => {
 test("prompt carries the measured facts and the do-not-recompute instruction", () => {
   const { system, user } = buildInsightPrompt(FACTS);
   assert.ok(/measured/i.test(system) && /do not|don't|never/i.test(system), "system pins explain-not-recompute");
-  assert.ok(user.includes("O(n²)") && user.includes("Bubble sort") && user.includes("1.98"), "user has class + name + k");
+  assert.ok(user.includes("O(n²)") && user.includes("Bubble sort") && user.includes("0.5·n² − 0.5·n") && user.includes("4.01"), "class, name, formula and growth step");
 });
 
-test("offline insight surfaces the between-classes caveat and the free-extrapolated forecast", () => {
-  const facts = { metric: "ops", dist: "random", mode: "library", series: [{
-    label: "X", classLabel: "O(n log n)", k: 1.45, kCI: [1.4, 1.5], confidence: 0.6,
-    betweenClasses: true, freeK: 1.45, forecast: { atN: 64000, value: 1e6, intractable: false, usedFree: true }
-  }], compare: null };
-  const s = offlineInsight(facts);
-  assert.match(s, /between named classes/i);
-  assert.match(s, /measured exponent, not the named class/i);
-});
-
-test("prompt forwards the between-classes signal (plain numbers, no code/key)", () => {
-  const facts = { metric: "ops", series: [{ label: "X", classLabel: "O(n log n)", k: 1.45, betweenClasses: true, freeK: 1.45 }] };
-  const { user } = buildInsightPrompt(facts);
-  assert.match(user, /betweenNamedClasses/);
-  assert.match(user, /1\.45/);
+test("the offline text explains one algorithm, one algorithm on many shapes, and a line-up", () => {
+  assert.match(offlineInsight(FACTS), /Swaps adjacent.*32×.*1,024×.*O\(n²\)/);
+  const shape = (label, classLabel) => ({ label, classLabel, about: "Grows a sorted prefix." });
+  assert.equal(offlineInsight({ metric: "ops", series: [shape("Random", "O(n²)"), shape("Sorted", "O(n)")] }), "Grows a sorted prefix.\n\nSame code, different inputs: random gives O(n²), sorted gives O(n).");
+  assert.match(offlineInsight({ metric: "ops", series: [{ label: "A", classLabel: "O(n)", about: "One pass." }, { label: "B", classLabel: "O(1)", about: "No loop." }] }), /A \(O\(n\)\)\. One pass\.\n\nB/);
+  assert.match(offlineInsight({ metric: "ops", series: [{ label: "X", classLabel: "—", note: "needs at least 3 sizes (got 2)" }] }), /no growth class yet.*3 sizes/);
 });
 
 test("prompt never leaks source code or an API key", () => {

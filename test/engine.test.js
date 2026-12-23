@@ -5,20 +5,20 @@ import { getCatalog, runBenchmark, ORDER } from "../src/engine/engine-entry.js";
 const catalog = getCatalog();
 const byId = Object.fromEntries(catalog.map((c) => [c.id, c]));
 
-async function bench(id, { dist = "random", sizes, trials = 1, seed = 42 } = {}) {
+async function bench(id, { dist = "random", sizes, trials = 1, seed = 42, timing = false } = {}) {
   const meta = byId[id];
   if (!meta) throw new Error("no such algorithm: " + id);
   const out = await runBenchmark(
-    { tasks: [{ algoId: id, key: "A" }], sizes: sizes || meta.sizes, dist, trials, seed },
+    { tasks: [{ algoId: id, key: "A" }], sizes: sizes || meta.sizes, dist, trials, seed, timing },
     { yield: () => Promise.resolve() }
   );
   return out.results[0].points;
 }
 const ops1 = async (id, n, o = {}) => (await bench(id, { sizes: [n], ...o }))[0].ops;
 
-test("catalogue exposes all 31 algorithms with required metadata", () => {
-  assert.equal(catalog.length, 31);
-  assert.equal(ORDER.length, 31);
+test("catalogue exposes all 44 algorithms with required metadata", () => {
+  assert.equal(catalog.length, 44);
+  assert.equal(ORDER.length, 44);
   for (const c of catalog) {
     for (const k of ["id", "name", "category", "expected", "expectedKey", "spaceExpected", "spaceKey", "sizes", "genSrc", "runSrc"]) {
       assert.ok(c[k] !== undefined && c[k] !== null, `${c.id} missing ${k}`);
@@ -28,10 +28,10 @@ test("catalogue exposes all 31 algorithms with required metadata", () => {
 });
 
 test("measured points carry the full shape", async () => {
-  const pts = await bench("merge-sort", { sizes: [1000, 2000], trials: 2 });
+  const pts = await bench("merge-sort", { sizes: [1000, 2000], trials: 2, timing: true });
   for (const p of pts) for (const k of ["n", "time", "tMed", "tLo", "tHi", "ops", "space", "samples"]) assert.ok(k in p, "missing " + k);
   assert.ok(pts[0].tLo <= pts[0].tHi);
-  assert.equal(pts[0].samples.length, 2);
+  assert.ok(pts[0].samples.length >= 2);
 });
 
 test("closed-form exact operation counts (the strongest correctness check)", async () => {

@@ -41,16 +41,17 @@ function compileCustom(src, c, rng, ticked) {
   const tick = () => { c.count(1); return true; };
   const keys = (o) => { let k = 0; for (const x in o) k++; c.count(k); return o; };       // eslint-disable-line no-unused-vars
   const hooks = { count: c.count, alloc: c.alloc, free: c.free, rng }, extra = { Math: seededMath(rng) };
-  if (ticked) Object.assign(extra, { __tick: tick, __keys: keys, __own: (o) => { if (o !== null && typeof o === "object") c.count(Reflect.ownKeys(o).length); return o; } });
+  if (ticked) Object.assign(extra, { __tick: tick, __keys: keys, __list: (l) => { if (l) c.count(l.length || 0); return l; }, __own: (o) => { if (o !== null && typeof o === "object") c.count(Reflect.ownKeys(o).length); return o; } });
   // hand over only the hooks the code really calls, so it can use names like `count` for its own variables
   for (const k of Object.keys(hooks)) if (callsHook(src, k)) extra[k] = hooks[k];
   return compile(src, Object.keys(extra), Object.values(extra));
 }
 // A generator may return { args: [a, b] } to call a function that takes several arguments.
+const MAX_YIELDS = 5e6, kindOf = (v) => Object.prototype.toString.call(v);
 function invoke(f, input) {
   const out = input && typeof input === "object" && Array.isArray(input.args) && Object.keys(input).length === 1 ? f(...input.args) : f(input);
-  // A generator (or any other iterator) has done nothing yet: run it to the end.
-  if (out && typeof out === "object" && typeof out.next === "function" && typeof out[Symbol.iterator] === "function") { let last; for (const x of out) last = x; return last; }
+  // A generator has done nothing yet: run it to the end, if it has one.
+  if (kindOf(out) === "[object Generator]") { let last, k = 0; for (const x of out) { last = x; if (++k > MAX_YIELDS) throw new Error("the generator never ended (stopped after " + MAX_YIELDS.toLocaleString("en-US") + " values)"); } return last; }
   return out;
 }
 const isAsync = (out) => !!out && (typeof out.then === "function" || typeof out[Symbol.asyncIterator] === "function");
@@ -69,11 +70,10 @@ function makeCountedRun(task, c, rng) {
 
 // Does pasted code remember earlier calls (say, a memo table outside the function)? Then a second call on
 // the same input does far less work, and repeating it would measure the cache instead of the algorithm.
-function remembers(task, make) {
-  if (task.counting === "none") return false;
-  const c = makeCounters(), f = task.counting === "auto" ? compileCustom(instrument(task.runSrc), c, makeRng(1), true) : compileCustom(task.runSrc, c, makeRng(1));
-  invoke(f, make()); const first = c.ops; c.reset(); invoke(f, make());
-  return first > 8 && c.ops < 0.6 * first;
+function remembers(run, c, clone, first) {
+  if (!clone || first <= 8) return false;
+  for (let i = 0; i < 2; i++) { c.reset(); run(clone()); if (c.ops >= 0.6 * first) return false; }
+  return true;
 }
 
 // The algorithm with its instrumentation removed, compiled fresh so that nothing the counting pass did
@@ -88,16 +88,24 @@ export function makeTimedRun(task, rng) {
 const now = (typeof performance !== "undefined" && performance.now) ? () => performance.now() : () => Date.now();
 // Browsers blur the clock (0.1 ms in Chrome, 1 ms in Firefox/Safari). Measure how much.
 export function clockResolution() {
-  let best = Infinity;
-  for (let i = 0; i < 4; i++) { const a = now(); let b = a; for (let k = 0; k < 5e6 && b === a; k++) b = now(); if (b > a) best = Math.min(best, b - a); }
-  return isFinite(best) ? best : 1;
+  let best = Infinity;                                             // the best of many ticks: any single one can be stretched by a busy machine
+  for (let i = 0; i < 24; i++) { const a = now(); let b = a; for (let k = 0; k < 5e6 && b === a; k++) b = now(); if (b > a) best = Math.min(best, b - a); }
+  return isFinite(best) ? Math.min(best, 4) : 1;
 }
 let sink;                                                          // results escape here, so no run can be optimised away
 const flat = (a) => a.length === 0 || a[0] === null || typeof a[0] !== "object";
+// Copying drops the methods of class instances, so an input containing any is made afresh instead. Looks at
+// the top few levels only: that is where they are.
+function hasInstances(v, depth) {
+  if (v === null || typeof v !== "object" || ArrayBuffer.isView(v)) return false;
+  if (!Array.isArray(v) && !(v instanceof Map) && !(v instanceof Set) && ![Object.prototype, null].includes(Object.getPrototypeOf(v))) return true;
+  return depth > 0 && (v instanceof Map || v instanceof Set ? [...v].slice(0, 20) : Object.values(v).slice(0, 20)).some((x) => hasInstances(x, depth - 1));
+}
 function cloner(input) {
   if (input === null || typeof input !== "object") return () => input;
   if (Array.isArray(input) && flat(input)) return () => input.slice();
   if (ArrayBuffer.isView(input) && input.slice) return () => input.slice();
+  if (hasInstances(input, 3)) return null;
   try { structuredClone(input); return () => structuredClone(input); } catch { return null; }
 }
 // mean and its standard error
@@ -132,7 +140,7 @@ export async function runBenchmark(config, hooks) {
     const cells = L.task.cells(n, L.task.dist), why = L.task.sizeCap && n > L.task.sizeCap ? "cap" : cells > MAX_CELLS || held + cells > MAX_TOTAL_CELLS ? "memory" : null;
     if (why) L.skipped.push({ n, why }); else { L.sizes.push(n); held += cells; }
   }
-  const results = () => lanes.map((L) => ({ key: L.task.key, label: L.task.label, dist: L.task.dist, amortized: L.task.amortized, counting: L.task.counting, tracksSpace: L.task.tracksSpace, fellBack: !!L.task.fellBack, points: [...L.points.values()].filter((p) => p.counted || p.samples.length).sort((a, b) => a.n - b.n).map(({ counted, ...p }) => p), skipped: L.skipped }));
+  const results = () => lanes.map((L) => ({ key: L.task.key, label: L.task.label, dist: L.task.dist, amortized: L.task.amortized, counting: L.task.counting, tracksSpace: L.task.tracksSpace, fellBack: !!L.task.fellBack, countStopped: L.countStopped || null, points: [...L.points.values()].filter((p) => p.counted || p.samples.length).sort((a, b) => a.n - b.n).map(({ counted, ...p }) => p), skipped: L.skipped }));
   const pointAt = (L, n) => { let p = L.points.get(n); if (!p) L.points.set(n, p = { n, ops: 0, opsSe: 0, space: 0, spaceSe: 0, time: 0, timeSe: 0, tMed: 0, tLo: 0, tHi: 0, samples: [], counted: false }); return p; };
 
   const rounds = config.timing === false ? 0 : trials, total = lanes.reduce((s, L) => s + L.sizes.length, 0) * (1 + (rounds ? 1 : 0));
@@ -144,12 +152,14 @@ export async function runBenchmark(config, hooks) {
   // From how the cost has grown so far, how long would one run at n take? Growth is judged both from the
   // previous size and from the first one, and the worse answer wins: a hiccup at one size could otherwise
   // hide the growth and let a run start that takes minutes.
+  const grain = Math.max(1e-3, clockResolution());                  // a reading of 0 means "less than one tick", not "no time"
   const predict = (L, n) => {
     const c = L.cost, b = c[c.length - 1]; if (c.length < 2 || !(b.ms > (L.least ? 0.2 : 5))) return 0;
-    return Math.max(...[c[0], c[c.length - 2]].map((a) => { const g = Math.max(Math.log(b.ms / Math.max(a.ms, 1e-3)), L.least * Math.log(b.n / a.n)); return g <= 0 ? b.ms : b.ms * Math.exp(g * Math.log(n / b.n) / Math.log(b.n / a.n)); }));
+    return Math.max(...[c[0], c[c.length - 2]].map((a) => { const g = Math.max(Math.log(b.ms / Math.max(a.ms, grain)), L.least * Math.log(b.n / a.n)); return g <= 0 ? b.ms : b.ms * Math.exp(g * Math.log(n / b.n) / Math.log(b.n / a.n)); }));
   };
   const tooSlow = (L, n) => {
     if (n >= L.limit) return true;
+    pilot(L, n);
     if (predict(L, n) < MAX_RUN_MS) return false;
     // Before giving up on a size, look again: one hiccup in an earlier reading can fake enormous growth.
     for (const c of new Set([L.cost[0], ...L.cost.slice(-2)])) for (let i = 0; i < 2 && c.ms < 3000; i++) { const t0 = now(); c.again(); c.ms = Math.min(c.ms, now() - t0); }
@@ -157,17 +167,17 @@ export async function runBenchmark(config, hooks) {
     L.limit = n; for (const m of L.sizes) if (m >= n) L.skipped.push({ n: m, why: "slow", ms: predict(L, m) });
     return true;
   };
-  // If even the first size is beyond anything the algorithm normally gets, try two normal sizes first so that
-  // there is something to predict from.
-  const pilot = (L) => {
-    const usual = L.task.algo && L.task.algo.sizes; if (!usual || L.cost.length || !L.sizes.length || L.sizes[0] <= usual[usual.length - 1]) return;
+  // About to go beyond anything the algorithm normally gets, without having come close to it? Try its two
+  // largest normal sizes first, so that there is something to predict from.
+  const pilot = (L, next) => {
+    const usual = L.task.algo && L.task.algo.sizes; if (!usual || L.piloted || next <= usual[usual.length - 1] || (L.cost.length > 1 && L.cost[L.cost.length - 1].n >= usual[usual.length - 2])) return;
+    L.piloted = true;
     for (const n of usual.slice(-2)) { const again = () => makeCountedRun(L.task, makeCounters(), makeRng(1))(makeGen(L.task, makeRng(1))(n)), t0 = now(); again(); L.cost.push({ n, ms: now() - t0, again }); }
   };
   const streams = (n) => [makeRng(mixSeed(seed, "input", n)), makeRng(mixSeed(seed, "run", n))];   // inputs depend on (seed, size) only: rivals get identical ones
 
   const countPass = async (chosen = lanes) => {
     for (const n of sizes) for (const L of chosen) {
-      if (n === L.sizes[0]) pilot(L);
       if (!L.sizes.includes(n) || tooSlow(L, n)) continue;
       if (await breathe(true)) return;
       if (L.task.counting === "none") { report(L, n, "count"); continue; }
@@ -179,13 +189,22 @@ export async function runBenchmark(config, hooks) {
       for (let t = 0; t < repeats; t++) {
         const input = attempt(L, n, () => gen(n));
         if (t && L.task.custom) run = attempt(L, n, fresh);           // a new copy each time, so nothing it cached outside itself carries over
-        c.reset(); const t0 = now(), out = attempt(L, n, () => run(input)), ms = now() - t0;
+        const clone = !t && L.task.custom && !L.caches ? cloner(input) : null, again = clone && clone();
+        c.reset(); let out; const t0 = now();
+        try { out = attempt(L, n, () => run(input)); } catch (e) {
+          // Counting makes every call a little bigger. If only that tipped deep recursion over, keep the timings.
+          if (!/call stack|too much recursion/i.test(e.message) || !p.samples.length) throw e;
+          L.countStopped = Math.min(n, L.countStopped || n); break;
+        }
+        const ms = now() - t0;
         if (isAsync(out)) throw new Error("“" + L.task.label + "” is async. Only ordinary (synchronous) functions can be measured.");
         ops.push(c.ops); space.push(c.peak);
+        if (clone) { let first = true; L.caches = remembers(run, c, () => { if (first) { first = false; return again; } return clone(); }, c.ops); }
         if (t === 0 && !L.cost.some((x) => x.n === n)) L.cost.push({ n, ms, again: () => fresh()(gen(n)) });
         if (t === 2 && ops[0] === ops[1] && ops[1] === ops[2] && space[0] === space[1] && space[1] === space[2]) break;     // the count does not depend on the data
         if (await breathe()) return;
       }
+      if (L.countStopped) { Object.assign(p, { ops: null, space: null, counted: true }); report(L, n, "count", p); continue; }
       [p.ops, p.opsSe] = stats(ops); [p.space, p.spaceSe] = stats(space); p.counted = true;
       if (L.task.amortized) p.opsPerN = p.ops / n;
       report(L, n, "count", p);
@@ -194,19 +213,22 @@ export async function runBenchmark(config, hooks) {
     const silent = chosen.filter((L) => L.task.counting === "manual" && L.points.size && [...L.points.values()].every((p) => p.ops === 0) && countingMode(L.task.runSrc, true) === "auto");
     for (const L of silent) Object.assign(L.task, { counting: "auto", fellBack: true });
     if (silent.length) await countPass(silent);
+    // Code that answers from a cache was timed answering from it. Time it again, a new copy for every run.
+    const cached = chosen.filter((L) => L.caches && !L.retimed && L.task.custom);
+    for (const L of cached) { L.retimed = true; L.cost = []; }
+    if (cached.length && !cancelled) await timePass(cached);
   };
 
-  const timePass = async () => {
+  const timePass = async (chosen = lanes) => {
     if (!rounds) return;
     const target = Math.max(1.5, 20 * clockResolution()), jobs = [];
-    for (const L of lanes) {
+    for (const L of chosen) {
       const fresh = () => makeTimedRun(L.task, makeRng(mixSeed(seed, "time"))), run = attempt(L, L.sizes[0], fresh), fixed = !L.task.custom && !L.task.mutates;
-      let warm = 0, caches = null; pilot(L);
+      const caches = !!L.caches; let warm = 0;
       for (const n of L.sizes) {
         if (tooSlow(L, n)) continue;
         if (await breathe(true)) return;
         const gen = makeGen(L.task, streams(n)[0]), input = attempt(L, n, () => gen(n)), clone = fixed ? () => input : cloner(input) || (() => gen(n));
-        if (caches === null) caches = L.task.custom && attempt(L, n, () => remembers(L.task, clone));
         // warm up on the small sizes until the optimiser has had its say, then take a first estimate
         let est = Infinity, k = 0;
         do { const x = clone(), go = caches ? fresh() : run, t0 = now(); sink = attempt(L, n, () => go(x)); const dt = now() - t0; est = Math.min(est, dt); warm += dt; k++; } while ((k < 3 || (warm < 40 && k < 400)) && est < 200);

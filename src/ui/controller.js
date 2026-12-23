@@ -255,9 +255,10 @@ el.importFile.addEventListener("change", async () => {
 function openLink() {                                                // returns true if the address carried a run
   const raw = location.hash; if (!/^#r=/.test(raw)) return false;
   const c = decodeRun(raw), v = validateShared(c, KNOWN_IDS);
+  runner.abandon(); setBusy(false); live = null; setProgress(0);
   if (!v.ok) { clearResults("This link could not be loaded. Pick something and press Run."); setStatus("This link could not be loaded: " + v.reason + ".", "err"); return true; }
-  runner.abandon(); setBusy(false); live = null; applyConfig(c); if (c.theme && THEMES.includes(c.theme)) setTheme(c.theme);
-  if (c.mode === "custom") { clearResults("This link contains someone's code. Read it first, then press Run if you trust it."); setStatus("Loaded shared code. It has not been run.", ""); } else startRun({ quiet: true });
+  applyConfig(c); if (c.theme && THEMES.includes(c.theme)) setTheme(c.theme);
+  if (c.mode === "custom") { clearResults("This link contains someone's code. Read it first, then press Run if you trust it."); setStatus("Loaded shared code. It has not been run.", ""); } else { startRun({ quiet: true }); if (!busy) clearResults("This link could not be run. Adjust the settings and press Run."); }
   return true;
 }
 window.addEventListener("hashchange", openLink);

@@ -6,6 +6,7 @@ import { compile, entryPoint, callsHook, instrument } from "../src/engine/instru
 import { fitSeries, diagnose, plainReading, separatingSize } from "../src/analysis/analysis-entry.js";
 import { createStore, memoryBackend } from "../src/ui/persistence.js";
 import { validateShared } from "../src/ui/share.js";
+import { clockResolution } from "../src/engine/runner.js";
 import { buildRun } from "../src/ui/config.js";
 import { diagnosticsHtml, fitAll } from "../src/ui/view.js";
 
@@ -138,4 +139,79 @@ test("an unsettled n / n log n verdict names a size that separates them", () => 
 
 test("compared sorts really get the shape in the title", () => {
   const form = { mode: "compare", contenders: ["selection-sort", "merge-sort"], dist: "sorted", sizes: "10, 20", trials: 1, seed: 1 }; assert.deepEqual(buildRun(form, ALGO).series.map((s) => s.dist), ["sorted", "sorted"]);
+});
+
+test("a pattern anchored at the start costs one look, not the whole string", async () => {
+  const text = { gen: "(n) => 'lorem ipsum '.repeat(n / 10)", sizes: L };
+  assert.equal(await cls("function isComment(text) { return /^\\/\\//.test(text) }", text), "1");
+  assert.equal(await cls("(s) => { let c = 0; for (let i = 0; i < s.length; i++) if (/^#/.test(s)) c++; return c; }", { gen: text.gen, sizes: S }), "n");
+  for (const re of ["/^x|zz/", "/^x/m", "/zz/", "/(^x)|zz/"]) assert.equal(await cls("(s) => " + re + ".test(s)", text), "n", re + " has to scan");
+});
+
+test("counting does not shorten how deep recursion can go through apply", async () => {
+  const deep = await js("function sum(n) { return n === 0 ? 0 : 1 + sum.apply(null, [n - 1]) }", { gen: "(n) => n", sizes: [600, 1200, 2400, 4000], trials: 1 });
+  assert.equal(deep.points.length, 4); assert.equal(fitSeries(deep.points, "ops").best.key, "n");
+});
+
+test("if only the counted copy runs out of stack, the timings are kept", async () => {
+  // stands in for deep recursion: fails from n = 400 on, but only while built-ins are being counted
+  const src = "(n) => { if (n >= 400 && !Array.prototype.includes.toString().includes('native code')) throw new RangeError('Maximum call stack size exceeded'); let c = 0; for (let i = 0; i < n; i++) c++; return c; }";
+  const r = await js(src, { gen: "(n) => n", sizes: [50, 100, 200, 400, 800], timing: true });
+  assert.ok(r.points.length === 5 && r.points.every((p) => p.time > 0)); assert.deepEqual(r.points.map((p) => p.ops > 0), [true, true, true, false, false]); assert.equal(r.countStopped, 400);
+  const run = { series: [{ slot: 0, label: "f()", custom: true, dist: "random" }], results: [r] }; assert.match(diagnosticsHtml(run, fitAll(run, "ops"), "ops"), /ran out of stack at n = 400/);
+});
+
+test("a cache is noticed when it hides library work, or only shows at larger sizes", async () => {
+  const slope = (p) => fitSeries(p.slice(-5), "time").exponent;
+  const build = await js("const seen = {}; function build(n) { if (seen[n]) return seen[n]; return seen[n] = 'x'.repeat(n).split('').reverse().join(''); }", { gen: "(n) => n", sizes: L, timing: true });
+  assert.ok(slope(build.points) > 0.6, "time must not be the cache's: slope " + slope(build.points).toFixed(2));
+  const fib = await js("const memo = {}; function fib(n) { if (n < 2) return n; if (memo[n]) return memo[n]; return memo[n] = fib(n - 1) + fib(n - 2); }", { gen: "(n) => n", sizes: [4, 64, 128, 256, 512, 1024], timing: true });
+  assert.ok(slope(fib.points) > 0.5, "slope " + slope(fib.points).toFixed(2));
+});
+
+test("a coarse clock does not make a fast size look hopeless", async () => {
+  // A pretend clock with 1 ms steps, as in Firefox and Safari, and cubic work: 0.8 ms at n = 100 reads as 0.
+  const real = performance.now; let at = 0; performance.now = () => Math.floor(at += 0.002); globalThis.__spend = (n) => { at += 0.8 * (n / 100) ** 3; };
+  try { const r = await js("(n) => { __spend(n); return n; }", { gen: "(n) => n", sizes: [25, 50, 100, 200, 400], trials: 1, timing: true }); assert.deepEqual(r.skipped, []); assert.equal(r.points.length, 5); }
+  finally { performance.now = real; delete globalThis.__spend; }
+});
+
+test("the clock's step is judged by its best tick, so a busy machine does not inflate it", () => {
+  const real = performance.now.bind(performance); let t = 0, n = 0; performance.now = () => { if (++n % 50 === 0) t += n < 400 ? 30 : 1; return t; };
+  try { assert.ok(clockResolution() <= 1, "said " + clockResolution()); t = 0; performance.now = () => { if (++n % 50 === 0) t += 40; return t; }; assert.ok(clockResolution() <= 4, "and it is capped"); } finally { performance.now = real; }
+});
+
+test("a hopeless size after easy ones is refused too", async () => {
+  for (const sizes of [[100, 200, 1000000], [100, 1000000], [100, 1000, 1000000]]) {
+    const r = (await runBenchmark({ tasks: [{ algoId: "bubble-sort", key: "A" }], sizes, trials: 1, seed: 1, timing: false }, {})).results[0];
+    assert.deepEqual(r.skipped.map((s) => [s.n, s.why]), [[1000000, "slow"]], sizes.join());
+  }
+});
+
+test("object rest in parameters and loops is counted, and results stay the same", async () => {
+  const obj = "(n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['k' + i, i]))";
+  assert.equal(await cls("(o) => { const omit = (k, { [k]: _, ...rest }) => rest; for (const k of Object.keys(o)) o = omit(k, o); return o; }", { gen: obj }), "n2");
+  assert.equal(await cls("(o) => { let c = 0; for (const { ...copy } of Object.keys(o).map(() => o)) { c++; } return c; }", { gen: obj }), "n2");
+  const go = (src, ...a) => compile(instrument(src), ["__tick", "__keys", "__own", "__list"], [() => true, (o) => o, (o) => o, (o) => o])(...a);
+  assert.deepEqual(go("(o) => { function f({ a, ...r }) { return r } const g = ({ b, ...q }) => ({ ...q, a }), a = 1; return [f(o), g(o), Math.max.apply(null, [3, 9]), Reflect.apply(Math.min, null, [3, 9])] }", { a: 1, b: 2 }), [{ b: 2 }, { a: 1 }, 9, 3]);
+});
+
+test("only generators are run to the end, and an endless one is reported", async () => {
+  assert.equal(await cls("(a) => a.values()"), "1");
+  await assert.rejects(() => js("function* forever(n) { let i = 0; while (true) yield i++; }", { gen: "(n) => n", sizes: [10, 20], trials: 1 }), /never ended/);
+});
+
+test("inputs made of class instances keep their methods", async () => {
+  const gen = "(n) => { class List { constructor() { this.items = []; } size() { return this.items.length; } } const l = new List(); for (let i = 0; i < n; i++) l.items.push(i); return l; }";
+  const r = await js("(list) => { let c = 0; for (let i = 0; i < list.size(); i++) c++; return c; }", { gen, timing: true }); assert.equal(fitSeries(r.points, "ops").best.key, "n"); assert.ok(r.points.every((p) => p.time > 0));
+});
+
+test("an algorithm whose input is a single number is not refused for memory", async () => {
+  const sizes = Array.from({ length: 25 }, (_, i) => 2600000 + i * 100000), r = (await runBenchmark({ tasks: [{ algoId: "fast-power", key: "A" }], sizes, trials: 1, seed: 1, timing: false }, {})).results[0];
+  assert.deepEqual(r.skipped, []);
+});
+
+test("a helper that reuses the main function's name for its own variable is still a helper", () => {
+  assert.equal(entryPoint("function sum(a) { return add(a) }\nfunction add(a) { let sum = 0; for (const x of a) sum += x; return sum }"), "sum");
+  assert.equal(entryPoint("function total(a) { return add(a, 0) }\nfunction add(a, total) { return a.length + total }"), "total");
 });

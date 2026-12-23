@@ -97,21 +97,22 @@ function isPattern(toks, match, parent, open) {
   return isP(toks[p], "{") || isP(toks[p], "[") ? isPattern(toks, match, parent, p) : false;
 }
 
-// Return src with a tick in every loop iteration and function call, and __own() around whatever an object
-// spread or rest copies (a hidden loop over its keys).
+// Return src with a tick in every loop iteration and function call, __own() around whatever an object spread
+// or rest copies (a hidden loop over its keys), and __list() around the list handed to f.apply(x, list).
 export function instrument(src) {
   const { toks, match } = tokenize(src), ins = [], doTail = new Set();
   const put = (pos, text, open) => ins.push({ pos, text, order: open ? 1 : 0, i: ins.length });
   const wrap = (a, b, before, after) => { put(toks[a].s, before, true); put(toks[b].e, after, false); };   // tokens a..b inclusive
   const hop = (j) => { while (match[j] > j) j = match[j]; return j; };
-  const parent = [], open = [], copied = new Set();
+  const parent = [], open = [], copied = new Set(), atStart = new Map();   // atStart: { of a body -> names of rest objects made on the way in
   toks.forEach((t, i) => { if (match[i] < i && t.type === "punct") open.pop(); parent[i] = open[open.length - 1]; if (match[i] > i && t.type === "punct") open.push(i); });
   // A function's first statement, but after "use strict" and friends, which only count when they come first.
   const enter = (i) => {
     let at = toks[i].e, j = i + 1, bare = false;
     while (toks[j] && toks[j].type === "str" && (isP(toks[j + 1], ";") || isP(toks[j + 1], "}") || (toks[j + 1] && toks[j + 1].nl && startsStatement(toks[j + 1])))) { bare = !isP(toks[j + 1], ";"); at = bare ? toks[j].e : toks[j + 1].e; j += bare ? 1 : 2; }
-    put(at, (bare ? ";" : "") + TICK + ";", true);
+    put(at, (bare ? ";" : "") + TICK + ";" + owned(i), true);
   };
+  const owned = (i) => (atStart.get(i) || []).map((name) => "__own(" + name + ");").join("");
 
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i], next = toks[i + 1];
@@ -135,7 +136,7 @@ export function instrument(src) {
       if (isP(p, "=>")) enter(i);
       else if (isP(p, ")")) {
         const o = match[i - 1], q = toks[o - 1], control = q && q.type === "id" && !isP(toks[o - 2], ".") && (CONTROL.has(q.v) || (q.v === "await" && isId(toks[o - 2], "for")));
-        if (q && !control) enter(i);
+        if (q && !control) enter(i); else if (atStart.has(i)) put(t.e, owned(i), true);
       }
     }
     // object spread and rest: only a literal or a pattern can have ... directly inside {}
@@ -144,12 +145,19 @@ export function instrument(src) {
       if (!isPattern(toks, match, parent, top)) wrap(i + 1, exprEnd(toks, match, i + 1), "__own(", ")");
       else {
         while (parent[top] !== undefined && !isP(toks[match[top] + 1], "=") && (isP(toks[parent[top]], "{") || isP(toks[parent[top]], "["))) top = parent[top];
+        const rest = toks[i + 1], p = parent[top], after = isP(toks[p], "(") ? match[p] + 1 : -1, body = isP(toks[after], "=>") ? after + 1 : after;
+        if (rest && rest.type === "id" && toks[body]) atStart.set(body, [...(atStart.get(body) || []), rest.v]);    // function f({ a, ...rest }) {   for (const { ...x } of xs) {
         const eq = match[top] + 1; if (isP(toks[eq], "=") && !copied.has(eq)) { copied.add(eq); wrap(eq + 1, exprEnd(toks, match, eq + 1), "__own(", ")"); }
       }
     }
     // arrow with an expression body: `=> expr`
     if (isP(t, "=>") && next && !isP(next, "{")) {
-      wrap(i + 1, exprEnd(toks, match, i + 1), "(" + TICK + ", ", ")");
+      wrap(i + 1, exprEnd(toks, match, i + 1), "(" + TICK + ", " + (atStart.get(i + 1) || []).map((name) => "__own(" + name + "), ").join(""), ")");
+    }
+    // f.apply(x, list), Reflect.apply(f, x, list): charge the list
+    if (isId(t, "apply") && isP(toks[i - 1], ".") && isP(next, "(")) {
+      let arg = i + 2; for (let skip = isId(toks[i - 2], "Reflect") ? 2 : 1; skip > 0 && arg > 0; skip--) { const comma = isP(toks[arg], "...") || isP(toks[arg], ")") ? -1 : exprEnd(toks, match, arg) + 1; arg = isP(toks[comma], ",") ? comma + 1 : -1; }
+      if (arg > 0 && !isP(toks[arg], ")") && !isP(toks[arg], "...")) wrap(arg, exprEnd(toks, match, arg), "__list(", ")");
     }
   }
   ins.sort((a, b) => a.pos - b.pos || a.order - b.order || a.i - b.i);
@@ -197,24 +205,33 @@ export function entryPoint(src) {
     }
   }
   const named = found.find((f) => /^(solve|solution|main|run)$/i.test(f.name)); if (named) return named.name;
-  const used = (f) => found.some((g) => { if (g === f) return false; for (let j = g.from; j <= g.to; j++) if (isId(toks[j], f.name) && !isP(toks[j - 1], ".") && !isP(toks[j - 1], "?.")) return true; return false; });
+  const own = (g, name) => { for (let j = g.from + 1; j <= g.to; j++) if (isId(toks[j], name) && (["let", "const", "var"].includes(toks[j - 1].v) || (isP(toks[j - 1], ",") || isP(toks[j - 1], "(")) && j < g.params)) return true; return false; };
+  for (const g of found) { let j = g.from; while (j < g.to && !isP(toks[j], "(")) j++; g.params = match[j] || g.from; }
+  const used = (f) => found.some((g) => { if (g === f || own(g, f.name)) return false; for (let j = g.from; j <= g.to; j++) if (isId(toks[j], f.name) && !isP(toks[j - 1], ".") && !isP(toks[j - 1], "?.")) return true; return false; });
   const top = found.filter((f) => !used(f)), pick = top.length ? top : found;
   return pick.length ? pick[pick.length - 1].name : null;
 }
 // The name to show for pasted code, or null for an anonymous function.
 export function functionName(src) { try { return entryPoint(src.trim().replace(/^\(\s*(?=(async\s+)?function\b)/, "").replace(/\)\s*;*\s*$/, (m) => (/^\s*\(\s*(async\s+)?function\b/.test(src) ? "" : m))); } catch { return null; } }
 
+// Can this regex match nowhere but at the very start (/^#/)? Then a miss costs one look, not a scan.
+function onlyAtStart(re) {
+  const s = re.source; if (s[0] !== "^" || re.multiline) return false;
+  for (let i = 0, depth = 0, cls = false; i < s.length; i++) { const c = s[i]; if (c === "\\") i++; else if (cls) cls = c !== "]"; else if (c === "[") cls = true; else if (c === "(") depth++; else if (c === ")") depth--; else if (c === "|" && !depth) return false; }
+  return true;
+}
+
 // How many values are inside this one, all levels together?
-function weigh(root) {
+function weigh(root, keysOf) {
   const seen = new Set(), todo = [root]; let k = 0;
-  while (todo.length && k < 5e6) { const v = todo.pop(); k++; if (v === null || typeof v !== "object" || seen.has(v)) continue; seen.add(v); if (ArrayBuffer.isView(v)) k += v.length || 0; else if (v instanceof Map) k += 2 * v.size; else if (v instanceof Set) k += v.size; else { const ks = Object.keys(v); for (let i = 0; i < ks.length; i++) todo.push(v[ks[i]]); } }
+  while (todo.length && k < 5e6) { const v = todo.pop(); k++; if (v === null || typeof v !== "object" || seen.has(v)) continue; seen.add(v); if (ArrayBuffer.isView(v)) k += v.length || 0; else if (v instanceof Map) k += 2 * v.size; else if (v instanceof Set) k += v.size; else { const ks = keysOf(v); for (let i = 0; i < ks.length; i++) todo.push(v[ks[i]]); } }
   return k;
 }
 
 // While pasted code runs, make built-in methods report the work they hide. Returns a function that puts
 // everything back. Costs are the textbook ones (elements looked at, copied or moved).
 export function chargeBuiltins(count) {
-  const undo = [], nativeSrc = Function.prototype.toString, has = String.prototype.includes, call = Reflect.apply;   // the originals: ours must stay unbilled
+  const undo = [], nativeSrc = Function.prototype.toString, has = String.prototype.includes, keysOf = Object.keys, call = Reflect.apply;   // the originals: ours must stay unbilled
   const isNative = (f) => typeof f === "function" && call(has, call(nativeSrc, f, []), ["[native code]"]);
   const patch = (obj, names, make) => {
     for (let i = 0; i < names.length; i++) {                      // (no for…of in here: once iterators are patched it would bill us)
@@ -257,7 +274,7 @@ export function chargeBuiltins(count) {
   // A regex reports through exec, which test, match, replace, split and search all go through.
   patch(RegExp.prototype, ["exec"], (orig) => function (s) {
     const from = this.global || this.sticky ? this.lastIndex : 0, r = call(orig, this, [s]);
-    count(Math.max(1, r ? r.index + r[0].length - from : this.sticky ? 1 : String(s).length - from)); return r;
+    count(Math.max(1, r ? r.index + r[0].length - from : this.sticky || onlyAtStart(this) ? 1 : String(s).length - from)); return r;
   });
   const isRegex = (a) => a.length > 0 && a[0] instanceof RegExp;
   patch(S, ["indexOf", "includes", "lastIndexOf"], after((s, r, a) => (typeof r === "number" && r >= 0 ? r : s.length) + (String(a[0]).length || 1)));
@@ -270,10 +287,8 @@ export function chargeBuiltins(count) {
   patch(Set.prototype, ["union", "symmetricDifference"], after((s, _, a) => s.size + (a[0].size || 0)));
   patch(Set.prototype, ["intersection", "isDisjointFrom"], after((s, _, a) => Math.min(s.size, a[0].size)));
   patch(Set.prototype, ["difference", "isSubsetOf"], after((s) => s.size)); patch(Set.prototype, ["isSupersetOf"], after((_, r, a) => a[0].size));
-  // f.apply(x, list) and Reflect.apply(f, x, list) read the whole list
-  patch(Function.prototype, ["apply"], after((_, r, a) => (a[1] && a[1].length) || 0)); patch(Reflect, ["apply", "construct"], after((_, r, a) => { const l = a[a.length > 2 ? 2 : 1]; return (l && l.length) || 0; }));
   let owner = globalThis; while (owner && !Object.prototype.hasOwnProperty.call(owner, "structuredClone")) owner = Object.getPrototypeOf(owner);
-  if (owner) patch(owner, ["structuredClone"], after((_, r) => weigh(r)));
+  if (owner) patch(owner, ["structuredClone"], after((_, r) => weigh(r, keysOf)));
   patch(JSON, ["stringify"], after((_, r) => (r ? r.length : 1)));
   patch(JSON, ["parse"], after((_, r, a) => String(a[0]).length));
   return () => { while (undo.length) undo.pop()(); };

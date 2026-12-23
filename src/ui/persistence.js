@@ -41,7 +41,7 @@ export function sanitizeRecord(r) {
   for (const [i, s] of r.results.series.slice(0, 6).entries()) {
     if (!s || !Array.isArray(s.points)) return null;
     const points = s.points.slice(0, 200).filter((p) => p && Number.isFinite(p.n) && p.n > 0).map((p) => {
-      const q = { n: p.n, time: num(p.time), tMed: num(p.tMed == null ? p.time : p.tMed), tLo: num(p.tLo), tHi: num(p.tHi), ops: num(p.ops), space: num(p.space), samples: Array.isArray(p.samples) ? p.samples.slice(0, 100).map(num) : [num(p.time)] };
+      const q = { n: p.n, time: num(p.time), tMed: num(p.tMed == null ? p.time : p.tMed), tLo: num(p.tLo), tHi: num(p.tHi), ops: p.ops === null ? null : num(p.ops), space: p.space === null ? null : num(p.space), samples: Array.isArray(p.samples) ? p.samples.slice(0, 100).map(num) : [num(p.time)] };
       for (const k of ["opsPerN", "opsSe", "spaceSe", "timeSe"]) if (Number.isFinite(p[k])) q[k] = p[k];
       return q;
     });

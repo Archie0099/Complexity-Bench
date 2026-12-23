@@ -83,6 +83,7 @@ export function compareText(run, fits, metric) {
 export function diagnosticsHtml(run, fits, metric) {
   if (run.series.length > 1) return "";
   const r = run.results[0], flags = fits[0] ? diagnose(r.points, metric, fits[0]).flags : [];
+  if (r.countStopped) flags.unshift({ msg: "Counting ran out of stack at n = " + fmtInt(r.countStopped) + ", because it makes every call a little bigger. The count stops there; the times are complete." });
   if (r.fellBack) flags.unshift({ msg: "Your code never reached its count() call, so its operations were counted automatically instead." });
   // Work the counter knows nothing about shows up on the clock: warn when time clearly outgrows the count.
   const clock = metric === "ops" && r.counting === "auto" && fits[0] ? fitSeries(r.points, "time") : null;

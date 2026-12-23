@@ -219,7 +219,8 @@ ui("Stop works while the worker is still starting, and pressing it late does not
 ui("whatever runs here can only reach the one allowed address", async () => {
   const p = await open(); const tried = await p.eval(async () => { const seen = []; document.addEventListener("securitypolicyviolation", (e) => seen.push(e.blockedURI)); let r; try { await fetch("https://example.invalid/x"); r = "sent"; } catch { r = "blocked"; } await new Promise((f) => setTimeout(f, 100)); return [r, seen.length]; });
   assert.deepEqual(tried, ["blocked", 1]);
-  await custom(p, "(n) => { const x = new XMLHttpRequest(); let r = 'sent'; try { x.open('GET', 'https://example.invalid/' + n, false); x.send(); } catch (e) { r = e.name; } throw new Error('worker request: ' + r); }"); await run(p); assert.match(await status(p), /worker request: NetworkError/); await p.close();
+  await custom(p, "(n) => { const names = ['indexedDB', 'caches', 'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'BroadcastChannel', 'Worker', 'importScripts', 'postMessage']; throw new Error('reachable: [' + names.filter((k) => typeof self[k] !== 'undefined') + '] ' + typeof structuredClone); }"); await run(p);
+  assert.match(await status(p), /reachable: \[\] function/, "pasted code gets no storage and no network"); await p.close();
 });
 
 ui("a link with impossible sizes explains itself and the page stays alive", async () => {
@@ -238,4 +239,13 @@ ui("small things: active tab, word seeds, focus after removing, ranking on a pho
   await p.set("#seed-input", "hello"); await run(p); const seed = await p.eval(() => document.getElementById("seed-input").value); assert.match(seed, /^\d+$/); assert.notEqual(seed, "1234567"); assert.ok((await text(p, "#meas-sub")).includes(seed));
   await press(p, '[data-mode="compare"]'); await p.eval(() => { const b = document.querySelector(".contender .iconbtn"); b.focus(); b.click(); }); assert.equal(await p.eval(() => document.activeElement.id), "algo-a");
   await run(p); assert.ok(await p.eval(() => { const s = document.querySelector("#verdicts .table-scroll"); return s.scrollWidth <= s.clientWidth + 8; }), "the ranking fits without sideways scrolling"); await p.close();
+});
+
+ui("a link opened mid-run takes over cleanly, even one that cannot be used", async () => {
+  const p = await open(), link = (o) => "#r=" + encodeRun({ mode: "library", sizes: [100, 200, 400], dist: "random", trials: 1, seed: 1, tasks: [{ algoId: "array-sum" }], ...o });
+  for (const [hash, says] of [[link({ sizes: [100, 100] }), /at least 2/], [link({ tasks: [{ algoId: "gone" }] }), /could not be loaded/]]) {
+    await p.set("#algo-select", "matmul-naive"); await press(p, "#run-btn"); await sleep(120); await p.eval((h) => { location.hash = h; }, hash); await sleep(1500);
+    assert.match(await status(p), says); assert.doesNotMatch(await text(p, "#results"), /Measuring/); assert.equal(await p.eval(() => document.getElementById("run-btn").disabled), false);
+  }
+  await p.eval((h) => { location.hash = h; }, link({})); await sleep(100); await idle(p); assert.match(await text(p, "#verdicts"), /Array sum/); assert.deepEqual(p.errors, []); await p.close();
 });

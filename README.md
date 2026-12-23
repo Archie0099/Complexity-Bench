@@ -49,6 +49,6 @@ node build/build.mjs    # bundles src/ into index.html, nothing to install
 
 ```bash
 node verify.js                          # everything below, and that index.html is up to date
-node --test "test/*.test.js"            # 146 logic tests
-node --test test/browser/ui.test.mjs    # 33 tests in a real browser (Node 22 and Edge or Chrome)
+node --test "test/*.test.js"            # 158 logic tests
+node --test test/browser/ui.test.mjs    # 34 tests in a real browser (Node 22 and Edge or Chrome)
 ```

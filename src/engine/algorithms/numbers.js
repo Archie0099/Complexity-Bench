@@ -5,7 +5,7 @@ export const numbers = {
   "prime-trial-division": {
     name: "Is it prime? (trial division)", category: "Numbers",
     expected: "O(√n)", expectedKey: "sqrtn", spaceExpected: "O(1)", spaceKey: "1",
-    mutates: false, distAware: false,
+    mutates: false, distAware: false, cells: () => 1,
     note: "Tries divisors 2, 3, 4… up to √n. A prime is the worst case (nothing divides it), so the input is the largest prime up to n. (size axis = the number tested).",
     sizes: [10000, 40000, 160000, 640000, 2560000],
     gen(n, dist, rng) {
@@ -22,7 +22,7 @@ export const numbers = {
   "fast-power": {
     name: "Fast power (repeated squaring)", category: "Numbers",
     expected: "O(log n)", expectedKey: "logn", spaceExpected: "O(1)", spaceKey: "1",
-    mutates: false, distAware: false,
+    mutates: false, distAware: false, cells: () => 1,
     note: "Computes 3ⁿ mod 1,000,007 by squaring: one step per binary digit of n, instead of n multiplications. (size axis = the exponent).",
     sizes: [1000, 4000, 16000, 64000, 256000, 1024000],
     gen(n, dist, rng) { return n; },

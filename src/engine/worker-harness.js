@@ -5,6 +5,10 @@ import { getCatalog, runBenchmark } from "./engine-entry.js";
 // the worker can never drift from the main-thread fallback or the on-screen Source view.
 let cancelled = false;
 
+// Yield a real task, not a resolved promise: a microtask never lets the "cancel" message in, so Stop
+// was silently ignored until the whole run had finished.
+const nextTask = () => new Promise((r) => setTimeout(r, 0));
+
 self.onmessage = async (e) => {
   const msg = e.data || {};
   if (msg.type === "ping") { self.postMessage({ type: "pong" }); return; }
@@ -14,7 +18,7 @@ self.onmessage = async (e) => {
     cancelled = false;
     try {
       const out = await runBenchmark(msg.config, {
-        yield: () => Promise.resolve(),
+        yield: nextTask,
         progress: (p) => self.postMessage({ type: "progress", id: msg.id, ...p }),
         shouldCancel: () => cancelled
       });

@@ -2,6 +2,8 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
+<!-- Enforced by the browser, for the page and its worker alike: no request can go anywhere but the AI address. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://api.anthropic.com; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Complexity Bench - measure algorithmic complexity by experiment</title>
 <style>/*{{STYLES}}*/</style>
@@ -11,230 +13,207 @@
 
   <header class="site">
     <div class="header-top">
-      <p class="eyebrow">Empirical complexity bench</p>
-      <div class="header-actions">
-        <button class="linkbtn" id="theme-btn" type="button">Theme: Dark</button>
-      </div>
+      <p class="eyebrow">Complexity Bench</p>
+      <button class="linkbtn" id="theme-btn" type="button">Theme: Dark</button>
     </div>
     <h1 class="title">Measure the growth. <em>Don&rsquo;t guess it.</em></h1>
-    <p class="lede">Pick an algorithm, run it on inputs that keep doubling, and let the data name its own growth rate. This tool <b>benchmarks</b> - it never parses your code to declare a Big&#8209;O, because in general that&rsquo;s undecidable. Everything here is measured behaviour on your machine.</p>
-    <div class="chips">
-      <span class="chip"><span class="dot"></span>Empirical, not proven</span>
-      <span class="chip"><span class="dot green"></span>Runs offline &middot; deterministic seed</span>
-      <span class="chip"><span class="dot amber"></span>Counts real operations</span>
-      <span class="chip"><span class="dot"></span>31 algorithms &middot; 8 categories</span>
-    </div>
+    <p class="lede">Run an algorithm, or your own JavaScript, on bigger and bigger inputs and see how its cost really grows. Every number here is <b>measured on your machine</b>, not read off the code.</p>
   </header>
 
-  <div class="bench">
+  <main class="bench">
 
-    <!-- ===================== CONTROL PANEL ===================== -->
-    <aside class="panel" aria-label="Benchmark controls">
-
-      <div class="field" style="margin-top:0">
-        <span class="lab" id="mode-label">Mode</span>
-        <div class="seg full modes" role="group" aria-labelledby="mode-label" id="mode-group">
-          <button type="button" data-mode="library" aria-pressed="true">Library</button>
-          <button type="button" data-mode="compare" aria-pressed="false">Head&#8209;to&#8209;head</button>
-          <button type="button" data-mode="custom" aria-pressed="false">Your function</button>
-        </div>
+    <!-- ===================== CONTROLS ===================== -->
+    <section class="panel" aria-label="What to measure">
+      <div class="panel-scroll">
+      <div class="seg full modes" role="group" aria-label="Mode" id="mode-group">
+        <button type="button" data-mode="library" aria-pressed="true">Library</button>
+        <button type="button" data-mode="compare" aria-pressed="false">Compare</button>
+        <button type="button" data-mode="custom" aria-pressed="false">Your code</button>
       </div>
 
       <div id="lib-controls">
         <div class="field">
           <label for="algo-select">Algorithm</label>
           <select id="algo-select"></select>
-          <p class="expected-tag">Textbook expectation: <b id="expected-tag">-</b></p>
+          <p class="hint" id="algo-note"></p>
         </div>
       </div>
 
       <div id="cmp-controls" hidden>
         <div class="field">
-          <label for="algo-a">Series A <span aria-hidden="true" style="color:var(--signal)">&#9679;</span></label>
-          <select id="algo-a"></select>
+          <label for="race-select">Start from a line-up</label>
+          <select id="race-select"></select>
         </div>
         <div class="field">
-          <label for="algo-b">Series B <span aria-hidden="true" style="color:var(--signal-2)">&#9679;</span></label>
-          <select id="algo-b"></select>
+          <span class="lab" id="cont-label">Contenders</span>
+          <div id="contenders" role="group" aria-labelledby="cont-label"></div>
+          <button class="linkbtn" id="add-contender" type="button">+ Add another</button>
         </div>
       </div>
 
       <div id="cus-controls" hidden>
         <div class="field">
-          <label for="gen-src">Input generator <code style="font-weight:400">(n) =&gt; input</code></label>
-          <textarea id="gen-src" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+          <label for="example-select">Start from an example</label>
+          <select id="example-select"></select>
         </div>
         <div class="field">
-          <label for="algo-src">Algorithm <code style="font-weight:400">(input) =&gt; result</code></label>
-          <textarea id="algo-src" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
-          <p class="hint">Call <code>count()</code> on each key operation so growth can be measured. Optionally <code>alloc()</code>/<code>free()</code> to track auxiliary memory.</p>
+          <label for="algo-src">Your function</label>
+          <textarea id="algo-src" class="tall" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+          <p class="hint">Paste ordinary JavaScript. Loops, calls and the hidden work inside things like <code>includes()</code> and <code>sort()</code> are counted for you.</p>
         </div>
-        <label class="check"><input type="checkbox" id="mutates-check" checked><span>My algorithm changes its input (e.g. sorts in place). Untick for faster, steadier timing on read&#8209;only code.</span></label>
         <div class="field">
-          <label for="expected-select">Compare against (optional)</label>
-          <select id="expected-select">
-            <option value="">- no expectation -</option>
-            <option value="1">O(1)</option>
-            <option value="logn">O(log n)</option>
-            <option value="n">O(n)</option>
-            <option value="nlogn">O(n log n)</option>
-            <option value="n2">O(n&#178;)</option>
-            <option value="n3">O(n&#179;)</option>
-            <option value="2n">O(2&#8319;)</option>
-          </select>
+          <label for="input-select">Give it</label>
+          <select id="input-select"></select>
+          <details class="more"><summary>Edit the input maker, or count by hand</summary>
+            <label class="sr-only" for="gen-src">Input maker: (n) =&gt; input</label>
+            <textarea id="gen-src" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+            <p class="hint">Called with each size n. Return <code>{ args: [a, b] }</code> to pass several arguments. To choose what counts as one operation, call <code>count()</code> yourself in the function; <code>alloc(k)</code> and <code>free(k)</code> track memory.</p>
+          </details>
+        </div>
+        <div class="field">
+          <label for="expected-select">What do you expect? <span class="opt">optional</span></label>
+          <select id="expected-select"></select>
         </div>
       </div>
 
       <div class="field" id="dist-field" hidden>
         <span class="lab" id="dist-label">Input shape</span>
-        <div class="seg full sm" role="group" aria-labelledby="dist-label" id="dist-group"></div>
-        <p class="hint">The same algorithm can change complexity class with its input. Try <b>sorted</b> vs <b>reversed</b> (or <b>sparse</b> vs <b>dense</b> for graphs).</p>
+        <div class="seg full sm wrap-seg" role="group" aria-labelledby="dist-label" id="dist-group"></div>
       </div>
 
-      <div class="field">
-        <label for="sizes-input">Input sizes - n</label>
-        <input type="text" id="sizes-input" spellcheck="false" autocomplete="off" inputmode="numeric">
-        <p class="hint">Comma&#8209;separated. Bigger and more spread&#8209;out sizes give a clearer fit.</p>
-      </div>
-
-      <div class="field two-col">
-        <div>
-          <label for="seed-input">Seed</label>
-          <input type="text" id="seed-input" spellcheck="false" autocomplete="off" inputmode="numeric" value="1234567">
+      <details class="more settings" id="settings">
+        <summary><span>Settings</span> <span class="faint" id="settings-line"></span></summary>
+        <div class="field">
+          <label for="sizes-input">Sizes of n to try</label>
+          <input type="text" id="sizes-input" spellcheck="false" autocomplete="off">
+          <p class="hint">Like <code>1000, 2k, 4k, 2^13</code>. At least 5, each about double the last, gives the clearest answer.</p>
         </div>
-        <div>
-          <label for="trials-range">Repeats <span class="range-val" id="trials-val">7</span></label>
-          <div class="range-row"><input type="range" id="trials-range" min="1" max="15" step="1" value="7"></div>
+        <div class="field two-col">
+          <div>
+            <label for="seed-input">Seed</label>
+            <input type="text" id="seed-input" spellcheck="false" autocomplete="off" inputmode="numeric" value="1234567">
+          </div>
+          <div>
+            <label for="trials-range">Repeats <span class="range-val" id="trials-val">7</span></label>
+            <div class="range-row"><input type="range" id="trials-range" min="1" max="15" step="1" value="7"></div>
+          </div>
         </div>
-      </div>
-      <p class="hint">The seed makes every run reproducible (and shareable). More repeats average out timing noise.</p>
-
-      <div class="actions">
-        <button class="btn btn-primary" id="run-btn">Run benchmark</button>
-        <button class="btn btn-ghost" id="stop-btn" hidden>Stop</button>
+        <p class="hint">The same seed always makes the same inputs, so the operation counts repeat exactly.</p>
+      </details>
       </div>
 
-      <div class="progress" aria-hidden="false">
-        <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+      <div class="panel-foot">
+        <div class="actions">
+          <button class="btn btn-primary" id="run-btn" type="button">Run</button>
+          <button class="btn btn-ghost" id="stop-btn" type="button" hidden>Stop</button>
+        </div>
+        <div class="progress-track" aria-hidden="true"><div class="progress-bar" id="progress-bar"></div></div>
         <p class="status" id="status" role="status" aria-live="polite">Ready.</p>
       </div>
+    </section>
 
-      <div class="saved">
-        <div class="saved-head">
-          <span class="lab">Saved runs</span>
-          <button class="btn btn-ghost btn-sm" id="save-btn" type="button">&#9733; Save current</button>
-        </div>
-        <ul class="saved-list" id="saved-list"></ul>
-        <p class="hint" id="saved-empty">Nothing saved yet. Save a run to revisit or compare it later.</p>
-        <div class="saved-io">
-          <button class="linkbtn" id="export-runs" type="button">&#8595; Export all</button>
-          <button class="linkbtn" id="import-runs" type="button">&#8593; Import</button>
-          <input type="file" id="import-file" accept="application/json,.json" hidden>
-        </div>
-      </div>
+    <!-- ===================== RESULTS ===================== -->
+    <div class="col-main" id="results">
 
-    </aside>
-
-    <!-- ===================== RESULTS COLUMN ===================== -->
-    <div class="col-main">
-
-      <figure class="card plot-card" style="margin:0">
+      <section class="card answer" aria-labelledby="readout-title">
         <div class="card-head">
-          <h2 class="card-title">Growth vs n</h2>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
-            <div class="seg sm" role="group" aria-label="Metric to plot" id="metric-group">
-              <button type="button" data-metric="ops" aria-pressed="true">Operations</button>
-              <button type="button" data-metric="time" aria-pressed="false">Time</button>
-              <button type="button" data-metric="space" aria-pressed="false">Space</button>
-            </div>
-            <div class="seg sm" role="group" aria-label="Axis scale" id="scale-group">
-              <button type="button" data-scale="linear" aria-pressed="true">Linear</button>
-              <button type="button" data-scale="logy" aria-pressed="false">Log&#8209;Y</button>
-              <button type="button" data-scale="loglog" aria-pressed="false">Log&#8209;Log</button>
-            </div>
+          <h2 class="card-title" id="readout-title">How it grows</h2>
+          <div class="seg sm" role="group" aria-label="What to measure" id="metric-group">
+            <button type="button" data-metric="ops" aria-pressed="true">Operations</button>
+            <button type="button" data-metric="time" aria-pressed="false">Time</button>
+            <button type="button" data-metric="space" aria-pressed="false">Memory</button>
           </div>
         </div>
-        <div class="plot-wrap">
-          <canvas class="plot" id="chart" role="img" aria-label="Chart of measured cost versus input size."></canvas>
-          <div class="tooltip" id="tooltip"></div>
-        </div>
-        <div class="legend" id="legend" aria-hidden="true"></div>
-        <div class="plot-foot">
-          <p class="plot-tip">Hover a point for its values. <kbd>Log&#8209;Log</kbd> turns a power law into a straight line whose slope is the exponent.</p>
-          <div class="export-row">
-            <button class="linkbtn" id="share-btn" type="button">&#128279; Share</button>
-            <button class="linkbtn" id="export-csv" type="button">&#8595; CSV</button>
-            <button class="linkbtn" id="export-png" type="button">&#8595; PNG</button>
-          </div>
-        </div>
-        <figcaption class="sr-only" id="fig-cap">Run a benchmark to plot measured cost against input size, with reference complexity curves overlaid.</figcaption>
-      </figure>
-
-      <section class="card" aria-labelledby="readout-title">
-        <div class="card-head">
-          <h2 class="card-title" id="readout-title">Readout</h2>
-          <span class="card-sub" id="fit-on-label">fit on operations</span>
-        </div>
-        <div class="verdicts" id="verdicts" aria-live="polite">
-          <p class="empty-note">No measurements yet - press <b>Run benchmark</b>.</p>
-        </div>
+        <div id="verdicts"><p class="empty-note">Press <b>Run</b> to measure something.</p></div>
         <p class="compare-note" id="compare-note" hidden></p>
         <div class="diagnostics" id="diagnostics" hidden></div>
       </section>
 
-      <!-- AI INSIGHT (wired by the AI layer; hidden until enabled) -->
-      <section class="card ai-card" id="ai-card" aria-labelledby="ai-title" hidden>
+      <figure class="card plot-card">
         <div class="card-head">
-          <h2 class="card-title" id="ai-title">AI insight</h2>
-          <span class="card-sub" id="ai-sub">explains the measured result</span>
+          <h2 class="card-title">The curve</h2>
+          <div class="seg sm" role="group" aria-label="Axis scale" id="scale-group">
+            <button type="button" data-scale="linear" aria-pressed="true">Linear</button>
+            <button type="button" data-scale="logy" aria-pressed="false">Log&#8209;Y</button>
+            <button type="button" data-scale="loglog" aria-pressed="false">Log&#8209;Log</button>
+          </div>
+        </div>
+        <div class="plot-wrap">
+          <canvas class="plot" id="chart" role="img" tabindex="0" aria-label="Chart of measured cost versus input size."></canvas>
+          <div class="tooltip" id="tooltip"></div>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="plot-foot">
+          <p class="hint" id="plot-tip"></p>
+          <div class="export-row">
+            <button class="linkbtn" id="save-btn" type="button">Save run</button>
+            <button class="linkbtn" id="share-btn" type="button">Copy link</button>
+            <button class="linkbtn" id="export-csv" type="button">CSV</button>
+            <button class="linkbtn" id="export-png" type="button">Image</button>
+          </div>
+        </div>
+        <figcaption class="sr-only" id="fig-cap">Measured cost against input size.</figcaption>
+      </figure>
+
+      <section class="card ai-card" id="ai-card" aria-labelledby="ai-title">
+        <div class="card-head">
+          <h2 class="card-title" id="ai-title">Why it grows like that</h2>
+          <span class="ai-badge" id="ai-badge">offline explanation</span>
         </div>
         <div id="ai-host"></div>
       </section>
 
       <section class="card" aria-labelledby="meas-title">
         <div class="card-head">
-          <h2 class="card-title" id="meas-title">Measurements</h2>
-          <span class="card-sub" id="meas-sub">median of repeats</span>
+          <h2 class="card-title" id="meas-title">The raw numbers</h2>
+          <span class="card-sub" id="meas-sub"></span>
         </div>
-        <div class="table-scroll" id="table-host">
-          <p class="empty-note">The raw numbers behind the chart will appear here.</p>
-        </div>
+        <div class="table-scroll" id="table-host" tabindex="0" role="region" aria-labelledby="meas-title"><p class="empty-note">The numbers behind the chart will appear here.</p></div>
       </section>
 
       <section class="card" id="source-card" aria-labelledby="src-title">
+        <details><summary><h2 class="card-title" id="src-title">The code that ran</h2></summary>
+          <div id="source-host"></div>
+          <p class="hint" id="source-hint"></p>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="saved-title">
         <div class="card-head">
-          <h2 class="card-title" id="src-title">Source &amp; instrumentation</h2>
-          <span class="card-sub" id="source-note"></span>
+          <h2 class="card-title" id="saved-title">Saved runs</h2>
+          <div class="export-row">
+            <button class="linkbtn" id="export-runs" type="button">Export all</button>
+            <button class="linkbtn" id="import-runs" type="button">Import</button>
+            <input type="file" id="import-file" accept="application/json,.json" hidden aria-label="Import saved runs">
+          </div>
         </div>
-        <div id="source-host"></div>
-        <p class="hint" style="margin-top:13px"><code>count()</code>, <code>alloc()</code> and <code>free()</code> are injected hooks: they tally key operations and peak auxiliary space while the algorithm runs. They&rsquo;re what turn raw code into a measurable signal.</p>
+        <ul class="saved-list" id="saved-list"></ul>
+        <p class="hint" id="saved-empty">Nothing saved yet. Saved runs stay in this browser.</p>
       </section>
 
-      <section class="card caveats" aria-labelledby="cav-title">
-        <div class="card-head"><h2 class="card-title" id="cav-title">Read this before you trust a curve</h2></div>
+      <section class="card caveats">
+        <details><summary><h2 class="card-title">Before you trust a curve</h2></summary>
         <ul>
-          <li><span class="ix">01</span><span><b>Empirical, not a proof.</b> Measured growth is strong evidence, not certainty. Deciding an arbitrary program&rsquo;s Big&#8209;O statically is undecidable in general - which is exactly why this tool measures instead of reading code.</span></li>
-          <li><span class="ix">02</span><span><b>Operations beat the clock.</b> The operation counter is deterministic and noise&#8209;free, so it&rsquo;s the most reliable signal. Wall&#8209;clock time wobbles with CPU load, JIT warm&#8209;up, and garbage collection.</span></li>
-          <li><span class="ix">03</span><span><b>Big&#8209;O depends on the input.</b> The same routine can be O(n) on sorted data and O(n&#178;) on reversed data. Switch the input shape to watch best&#8209; and worst&#8209;cases appear.</span></li>
-          <li><span class="ix">04</span><span><b>Constants are invisible here.</b> Two O(n) algorithms can differ tenfold in real time. This bench measures the <i>shape</i> of growth, not absolute speed.</span></li>
-          <li><span class="ix">05</span><span><b>Small n lies.</b> At tiny sizes, fixed overhead and timer resolution dominate. Trust the trend across the larger sizes; the confidence band and diagnostics flag when a point is load&#8209;bearing.</span></li>
+          <li><b>This is evidence, not proof.</b> No program can read arbitrary code and always state its Big&#8209;O. Measuring gets you very strong evidence instead.</li>
+          <li><b>Operations beat the clock.</b> The operation count repeats exactly. Time depends on your processor, its memory, and what else is running. Each time shown is the fastest of the repeats.</li>
+          <li><b>The input matters.</b> The same code can be O(n) on sorted data and O(n&sup2;) on reversed data. Pick <b>All shapes</b> to see best and worst case together.</li>
+          <li><b>Small sizes mislead.</b> Set-up costs dominate at first. The formula shows them separately, and a warning appears when they still drown out the main term.</li>
+          <li><b>&ldquo;Your code&rdquo; runs here, in this browser.</b> Only paste or open links to code you trust. It is never sent anywhere.</li>
         </ul>
+        </details>
       </section>
 
-    </div><!-- /col-main -->
-  </div><!-- /bench -->
+    </div>
+  </main>
 
   <footer class="site">
-    <span class="mono">Complexity Bench</span>
-    <span>Self&#8209;contained: no server and no backend. The optional AI explanations are the only network request, and everything works offline without them.</span>
-    <span class="mono">Charts hand&#8209;drawn on &lt;canvas&gt;.</span>
+    <span>Complexity Bench v3. One file, no server, works offline. The only network request it can make is the optional AI explanation, with your own key.</span>
   </footer>
 
-</div><!-- /wrap -->
+</div>
 
-<!-- The Web Worker engine bundle (inlined at build time). The controller reads this block's text
-     to spin up a Blob worker; in an un-built dev copy it stays a placeholder and the controller
-     runs the identical engine on the main thread instead. -->
+<!-- The Web Worker engine bundle (inlined at build time). The controller reads this block's text to spin
+     up a Blob worker; in an un-built dev copy it stays a placeholder and the same engine runs on the page. -->
 <script type="text/plain" id="worker-src">/*{{WORKER_SRC}}*/</script>
 
 <!-- The application bundle (inlined at build time). -->

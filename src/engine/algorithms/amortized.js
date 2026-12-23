@@ -30,7 +30,7 @@ export const amortized = {
   "dynamic-array-push-naive": {
     name: "Dynamic array push (+1 growth)", category: "Amortized",
     expected: "O(n) amortized", expectedKey: "n2", spaceExpected: "O(n)", spaceKey: "n",
-    mutates: true, distAware: false,
+    mutates: true, distAware: false, amortized: true,
     note: "Same pushes, but capacity grows by ONE each time it fills - so every push recopies the whole array. Total work is O(n²): the foil that makes doubling's O(1) obvious.",
     sizes: [250, 500, 1000, 2000, 4000, 8000],
     gen(n, dist, rng) { return n; },

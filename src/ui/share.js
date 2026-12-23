@@ -15,15 +15,28 @@ export function decodeRun(str) {
   let s = String(str).trim().replace(/^#/, "").replace(/^r=/, "");
   let obj;
   try { obj = JSON.parse(b64decode(s)); } catch { return null; }
-  if (!obj || typeof obj !== "object" || obj.v !== SHARE_VERSION) return null;     // refuse unknown versions
+  if (!obj || typeof obj !== "object" || !(obj.v >= 1 && obj.v <= SHARE_VERSION)) return null;     // older links still open; newer ones are refused
   try { return expand(obj); } catch { return null; }
 }
 
 // Validate a decoded config against the known algorithm ids (so a stale/garbled link is reported,
 // not silently run with a missing algorithm).
+// A link is UNTRUSTED input: anything that reaches the page must be one of a known set of values.
+const MODES = ["library", "compare", "custom"];
+export const DISTS = ["random", "sorted", "reversed", "nearly", "sparse", "dense", "all"];
+export const MAX_SIZE = 5e6, MAX_SIZES = 40, MAX_TASKS = 6;
 export function validateShared(config, knownIds) {
   if (!config) return { ok: false, reason: "could not decode the link" };
+  if (!MODES.includes(config.mode)) return { ok: false, reason: "unknown mode" };
   if (!Array.isArray(config.sizes) || config.sizes.length < 2) return { ok: false, reason: "missing input sizes" };
+  if (config.sizes.length > MAX_SIZES || !config.sizes.every((n) => Number.isInteger(n) && n > 0 && n <= MAX_SIZE)) return { ok: false, reason: "input sizes out of range" };
+  if (config.dist != null && !DISTS.includes(config.dist)) return { ok: false, reason: "unknown input shape" };
+  for (const k of ["trials", "seed"]) if (config[k] != null && !Number.isFinite(config[k])) return { ok: false, reason: "bad " + k };
+  if (!Array.isArray(config.tasks) || config.tasks.length < (config.mode === "compare" ? 2 : 1)) return { ok: false, reason: "missing algorithm" };
+  if (config.tasks.length > MAX_TASKS) return { ok: false, reason: "too many algorithms" };
+  if (config.dist === "all" && config.mode !== "library") return { ok: false, reason: "unknown input shape" };
+  if (!config.tasks.every((t) => t && typeof t === "object")) return { ok: false, reason: "missing algorithm" };
+  if (config.mode === "custom" && !(typeof config.tasks[0].genSrc === "string" && typeof config.tasks[0].runSrc === "string")) return { ok: false, reason: "missing code" };
   if (config.mode !== "custom") {
     const unknown = config.tasks.map((t) => t.algoId).filter((id) => !knownIds.includes(id));
     if (unknown.length) return { ok: false, reason: "unknown algorithm: " + unknown.join(", "), unknown };
@@ -49,7 +62,7 @@ function expand(o) {
     config.tasks = [{ custom: true, genSrc: o.c.g, runSrc: o.c.r, mutates: o.c.mu !== false, key: "A", label: "Your function" }];
     config.expectedKey = o.c.e || "";
   } else {
-    config.tasks = (o.a || []).map((id, i) => ({ algoId: id, key: i === 0 ? "A" : "B" }));
+    config.tasks = (o.a || []).map((id, i) => ({ algoId: id, key: String.fromCharCode(65 + i) }));
   }
   return config;
 }

@@ -1,47 +1,53 @@
-import { fitSeries } from "./fit.js";
-import { modelByKey } from "./models.js";
+import { fitSeries, evaluate, isExponential } from "./fit.js";
 import { mean, spread } from "./stats.js";
 
-// Honest-caveat detectors. Each is pure and fast, and turns a statistical smell into a plain
-// sentence the UI can surface so it is clear when NOT to trust the named class:
-//   • curvature   - residuals bend systematically (true growth between classes)
-//   • noise       - timing variance grows with n (raise repeats / trust ops)
-//   • smalln      - dropping the smallest size flips the class (extend the range)
+// Honest-caveat detectors: each turns a statistical smell into one plain sentence, and says what to do
+// about it. A warning that fires on healthy runs teaches people to ignore warnings, so every one of
+// these stays silent across the whole built-in library (test/analysis.test.js checks that).
+//   unsure    two different classes explain the data about equally well
+//   misfit    nothing fits: the cost probably depends on more than n
+//   smallterm the smaller terms still outweigh the leading one at the largest size
+//   noise     timing scatter is large enough to matter
+//   smalln    the verdict hangs on the smallest size alone
 export function diagnose(points, metric, fit) {
   fit = fit || fitSeries(points, metric);
   if (!fit) return { ok: false, flags: [] };
+  const flags = [], b = fit.best, last = fit.data[fit.n - 1].n, rival = fit.runnerUp;
+  const flag = (type, msg, extra) => flags.push({ type, msg, ...extra });
 
-  const flags = [];
-  const data = fit.data, N = data.length;
-  const m = modelByKey(fit.best.key);
-
-  // residuals against the best model
-  const r = data.map((d) => Math.log(d.y) - m.logBasis(d.n));
-  const mr = mean(r);
-  const signs = r.map((x) => (x - mr >= 0 ? 1 : -1));
-  let runs = 1; for (let i = 1; i < signs.length; i++) if (signs[i] !== signs[i - 1]) runs++;
-  // A good fit scatters signs (~ (N+1)/2 runs). Far fewer means systematic curvature.
-  if (N >= 5 && runs <= Math.max(2, Math.floor(N / 3))) {
-    flags.push({ type: "curvature", msg: "Residuals bend the same way across sizes - the true growth may sit between two named classes." });
+  if (fit.misfit) flag("misfit", "No growth curve fits these points well (typical miss " + pct(fit.typicalMiss) + "). The cost probably depends on something besides n, or changes character partway.");
+  else if (fit.confidence < 0.75 && rival) {
+    const at = separatingSize(fit), swap = at ? " Adding n = " + at.toLocaleString("en-US") + " should settle it." : " More sizes, or a wider range, would help.";
+    flag("unsure", b.label + " and " + rival.label + " both explain these points." + swap, { suggest: at });
   }
 
-  // heteroscedasticity (time only): spread of residuals grows in the larger half
-  if (metric === "time" && N >= 6) {
-    const half = Math.floor(N / 2);
-    const lo = spread(r.slice(0, half)), hi = spread(r.slice(N - half));
-    if (hi > 3 * lo + 1e-9) {
-      flags.push({ type: "noise", msg: "Timing noise grows with n - raise the repeat count, or read the Operations view, which is noise-free." });
-    }
+  const lead = leadShare(b, last);
+  if (b.lower.length && lead < 0.4) flag("smallterm", "Smaller terms still make up " + pct(1 - lead) + " of the cost at n = " + last.toLocaleString("en-US") + ", so the " + b.label + " part has not taken over yet. Larger sizes will show it more clearly.");
+
+  if (metric === "time") {
+    const rel = fit.data.map((d) => { const p = points.find((q) => q.n === d.n); return p && p.samples && p.samples.length > 2 ? spread(p.samples) / (mean(p.samples) || 1) : 0; });
+    if (mean(rel) > 0.25) flag("noise", "The timings jump around a lot (about ±" + pct(mean(rel)) + " between repeats). Close other tabs, raise the repeats, or trust the operation count.");
   }
 
-  // smallest-n jackknife: does dropping the smallest size change the class?
-  if (N >= 4) {
-    const smallest = data[0].n;
-    const f2 = fitSeries(points.filter((p) => p.n !== smallest), metric);
-    if (f2 && f2.best.key !== fit.best.key) {
-      flags.push({ type: "smalln", msg: "The smallest size is load-bearing - dropping it flips the class. Add larger sizes to settle it." });
-    }
+  if (fit.n >= 5 && fit.confidence >= 0.75) {
+    const smallest = fit.data[0].n, f2 = fitSeries(points.filter((p) => p.n !== smallest), metric);
+    if (f2 && f2.best.key !== b.key && f2.confidence > 0.75) flag("smalln", "Without the smallest size this would read as " + f2.best.label + ". Add larger sizes to be sure.");
   }
+  return { ok: true, flags };
+}
 
-  return { ok: true, runs, flags };
+function pct(x) { return Math.round(x * 100) + "%"; }
+
+// What fraction of the fitted cost at n comes from the leading term?
+function leadShare(b, n) {
+  if (!b.lower.length) return 1;
+  return evaluate({ ...b, lower: [], coef: [b.coef[0]] }, n) / evaluate(b, n);
+}
+
+// The smallest doubling of n at which the top two explanations would visibly disagree.
+export function separatingSize(fit) {
+  const [a, b] = fit.ranking, last = fit.data[fit.n - 1].n, need = Math.max(0.05, 5 * a.rmseLog);
+  const next = isExponential(a.key) || isExponential(b.key) ? (n) => n + 2 : (n) => n * 2;
+  for (let n = next(last), i = 0; i < 6; i++, n = next(n)) if (Math.abs(Math.log(evaluate(a, n) / evaluate(b, n))) > need) return n;
+  return null;
 }

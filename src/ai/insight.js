@@ -7,7 +7,7 @@ import { MODEL_CHOICES, DEFAULT_MODEL } from "../shared/constants.js";
 // key is present, "Explain with AI" streams a Claude explanation of the SAME measured result and
 // falls back to the offline text on any error. The verdict is never touched by this layer.
 
-let curFacts = null, aiPrefs = null, savePrefsFn = null, abortCtl = null;
+let curFacts = null, curKey = "", reqId = 0, aiPrefs = null, savePrefsFn = null, abortCtl = null;
 let host, card, keyInput, modelSel, explainBtn, badge, textEl, remember;
 
 export function setupAI(opts) {
@@ -16,19 +16,17 @@ export function setupAI(opts) {
   card = document.getElementById("ai-card");
   host = document.getElementById("ai-host");
   if (!card || !host) return;
-  card.hidden = false;
   host.innerHTML =
-    '<div class="ai-actions">' +
-      '<button class="btn btn-ghost btn-sm" id="ai-explain" type="button" disabled>Explain with AI</button>' +
-      '<select id="ai-model" class="ai-model" aria-label="AI model"></select>' +
-    "</div>" +
-    '<span class="ai-badge" id="ai-badge">offline explanation</span>' +
-    '<div class="ai-text" id="ai-text" aria-live="polite">Run a benchmark to see an explanation of the measured growth.</div>' +
-    '<div class="ai-key-row">' +
-      '<input type="password" id="ai-key" autocomplete="off" spellcheck="false" placeholder="Anthropic API key (sk-ant-…) - optional, stays on this device">' +
-      '<label class="check" style="margin:0;align-items:center"><input type="checkbox" id="ai-remember"><span>Remember on this device</span></label>' +
-    "</div>" +
-    '<p class="hint">With no key the offline explanation always works. A key streams a Claude explanation of the <b>same measured result</b> - it never changes the verdict, and the key is never put in a saved run, a share link, or the prompt.</p>';
+    '<p class="ai-text" id="ai-text" aria-live="polite"></p>' +
+    '<details class="more" id="ai-more"><summary>Ask Claude to explain it (needs your own Anthropic API key)</summary>' +
+      '<div class="ai-form">' +
+        '<div><label for="ai-key">API key</label><input type="password" id="ai-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></div>' +
+        '<div><label for="ai-model">Model</label><select id="ai-model"></select></div>' +
+        '<button class="btn btn-ghost" id="ai-explain" type="button" disabled>Explain</button>' +
+      "</div>" +
+      '<label class="check"><input type="checkbox" id="ai-remember"><span>Remember the key in this browser</span></label>' +
+      '<p class="hint">Only the measured results are sent, never your code. The verdict stays the measured one. The key goes to Anthropic with the request and nowhere else.</p>' +
+    "</details>";
   badge = document.getElementById("ai-badge"); textEl = document.getElementById("ai-text");
   explainBtn = document.getElementById("ai-explain"); keyInput = document.getElementById("ai-key");
   modelSel = document.getElementById("ai-model"); remember = document.getElementById("ai-remember");
@@ -49,7 +47,12 @@ export function setupAI(opts) {
 
 // Called after every run with the measured facts. Shows the offline explanation instantly.
 export function presentInsight(facts) {
-  curFacts = facts;
+  // The page re-renders on theme/axis changes too; the same facts must not wipe an AI answer.
+  const key = JSON.stringify(facts);
+  if (key === curKey && facts) return;
+  curKey = key; curFacts = facts;
+  // New facts: whatever is still streaming explains the OLD result, so cut it off and ignore its tail.
+  reqId++; if (abortCtl) { abortCtl.abort(); abortCtl = null; }
   if (!textEl) return;
   textEl.textContent = offlineInsight(facts);
   badge.textContent = "offline explanation"; badge.className = "ai-badge";
@@ -59,23 +62,26 @@ export function presentInsight(facts) {
 async function explain() {
   if (!curFacts) return;
   const key = (keyInput.value || "").trim();
-  if (!key) { textEl.textContent = offlineInsight(curFacts) + "\n\n(Add an Anthropic API key above to stream an AI explanation.)"; return; }
+  if (!key) { keyInput.focus(); return; }
   if (abortCtl) abortCtl.abort();
   abortCtl = new AbortController();
+  const mine = ++reqId, current = () => mine === reqId;
   const { system, user } = buildInsightPrompt(curFacts);
-  badge.textContent = "AI - generating…"; badge.className = "ai-badge live"; textEl.textContent = "";
+  badge.textContent = "Claude is writing…"; badge.className = "ai-badge live"; textEl.textContent = "";
   explainBtn.disabled = true;
   let started = false;
   try {
     await callClaude({
       apiKey: key, model: modelSel.value, system, user, signal: abortCtl.signal,
-      onDelta: (t) => { if (!started) { textEl.textContent = ""; started = true; } textEl.textContent += t; }
+      onDelta: (t) => { if (!current()) return; if (!started) { textEl.textContent = ""; started = true; } textEl.textContent += t; }
     });
-    badge.textContent = "AI-generated · explains the measured result"; badge.className = "ai-badge live";
+    if (!current()) return;
+    badge.textContent = "written by Claude"; badge.className = "ai-badge live";
   } catch (e) {
+    if (!current()) return;
     textEl.textContent = offlineInsight(curFacts);
-    badge.textContent = "offline explanation (AI unavailable)"; badge.className = "ai-badge";
+    badge.textContent = /401|403/.test(e && e.message) ? "that key was not accepted" : /429/.test(e && e.message) ? "rate limited, try again shortly" : "Claude is unavailable, showing the offline text"; badge.className = "ai-badge";
   } finally {
-    explainBtn.disabled = false;
+    if (current()) explainBtn.disabled = false;
   }
 }

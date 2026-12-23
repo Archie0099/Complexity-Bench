@@ -1,10 +1,10 @@
 // Shared constants - the few cross-layer magic values, in one place.
 // Imported by ai/* (model ids, endpoint) and ui/* (schema/app versions).
 
-export const APP_VERSION = "2.0.0";
-export const ENGINE_VERSION = "2.0.0";
+export const APP_VERSION = "3.0.0";
+export const ENGINE_VERSION = "3.0.0";
 export const SCHEMA_VERSION = 2;            // SavedRun schema; migrate() upgrades older records
-export const SHARE_VERSION = 1;             // URL-share payload format
+export const SHARE_VERSION = 2;             // URL-share payload format
 
 export const DEFAULT_SEED = 1234567;        // default reproducible seed (any 32-bit int)
 

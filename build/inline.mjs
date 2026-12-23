@@ -15,6 +15,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 function resolveDep(spec, fromFile) {
   if (!spec.startsWith(".")) throw new Error(`bare/dynamic import not allowed in bundle: "${spec}" (in ${fromFile})`);
@@ -120,7 +121,8 @@ export function bundle(entryPath, opts = {}) {
     }
   }
 
-  const body = mods.map((m) => `// ==== ${path.relative(process.cwd(), m.filePath).replace(/\\/g, "/")} ====\n${m.code}`).join("\n\n");
+  const base = opts.root || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");   // never process.cwd(): the artifact must not depend on where you ran it
+  const body = mods.map((m) => `// ==== ${path.relative(base, m.filePath).replace(/\\/g, "/")} ====\n${m.code}`).join("\n\n");
   const entry = mods[mods.length - 1];
   let tail = "";
   if (opts.globalName) tail = `\nglobalThis[${JSON.stringify(opts.globalName)}] = { ${entry.exportNames.join(", ")} };`;

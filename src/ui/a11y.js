@@ -3,22 +3,21 @@
 // Wire a segmented control (a group of <button> with aria-pressed). Click or arrow-key to select;
 // onChange(selectedButton) fires with the chosen button. Returns a setter to select by data value.
 export function wireSegGroup(group, dataKey, onChange) {
-  const btns = Array.from(group.querySelectorAll("button"));
+  const all = () => Array.from(group.querySelectorAll("button"));     // looked up each time: some groups are rebuilt
   function select(b, fire = true) {
     if (!b) return;
-    btns.forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    all().forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
     if (fire) onChange(b);
   }
   group.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) select(b); });
   group.addEventListener("keydown", (e) => {
-    const idx = btns.indexOf(document.activeElement);
+    const btns = all(), idx = btns.indexOf(document.activeElement);
     if (idx < 0) return;
     if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); const n = btns[(idx + 1) % btns.length]; n.focus(); select(n); }
     else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); const p = btns[(idx - 1 + btns.length) % btns.length]; p.focus(); select(p); }
   });
   return {
-    selectByValue(v, fire = false) { select(btns.find((b) => b.dataset[dataKey] === v), fire); },
-    buttons: btns
+    selectByValue(v, fire = false) { select(all().find((b) => b.dataset[dataKey] === v), fire); }
   };
 }
 

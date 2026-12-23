@@ -1,5 +1,5 @@
 // Post-build drift guard. Re-renders the ENTIRE document from src and asserts it is byte-identical
-// to the committed dist - so editing any source (engine, app/ui/ai/analysis, CSS, or the HTML
+// to the committed index.html - so editing any source (engine, app/ui/ai/analysis, CSS, or the HTML
 // scaffold) and forgetting to rebuild is caught loudly instead of shipping a stale artifact.
 //
 //   node build/assert-no-drift.mjs
@@ -24,6 +24,6 @@ export function assertNoDrift() {
 }
 
 if (path.resolve(process.argv[1] || "") === fileURLToPath(import.meta.url)) {
-  try { assertNoDrift(); console.log("no drift - dist matches src ✓"); }
+  try { assertNoDrift(); console.log("no drift - index.html matches src ✓"); }
   catch (e) { console.error(e.message); process.exit(1); }
 }

@@ -43,7 +43,7 @@ export function mixSeed(...parts) {
   return h >>> 0;
 }
 
-// Fisher-Yates shuffle in place using a seeded rng.
+// Fisher–Yates shuffle in place using a seeded rng.
 export function shuffle(arr, rng) {
   for (let i = arr.length - 1; i > 0; i--) {
     const j = rngInt(rng, i + 1);

@@ -1,7 +1,7 @@
 import { SCHEMA_VERSION, APP_VERSION } from "../shared/constants.js";
 
 // Saved-run persistence with graceful degradation: IndexedDB (primary) -> localStorage -> in-memory,
-// so it never throws even in a private window or a restricted browser context. The store logic is
+// so the page keeps working even in a private window or with storage blocked. The store logic is
 // backend-agnostic and pure enough to unit-test against the in-memory backend under Node. A SavedRun
 // stores the full config INCLUDING its seed, so any saved run is bit-for-bit reproducible.
 
@@ -30,6 +30,26 @@ export function migrate(rec) {
       })
     : rec.results;
   return Object.assign({}, rec, { schema: 2, appVersion: rec.appVersion || APP_VERSION, results });
+}
+
+// An imported file is untrusted: keep only well-formed records, force plain ids/labels/numbers, and drop
+// anything else, so a crafted or damaged file can neither inject markup nor crash the page later.
+export function sanitizeRecord(r) {
+  if (!r || typeof r !== "object" || !r.results || !Array.isArray(r.results.series)) return null;
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const series = [];
+  for (const [i, s] of r.results.series.slice(0, 6).entries()) {
+    if (!s || !Array.isArray(s.points)) return null;
+    const points = s.points.slice(0, 200).filter((p) => p && Number.isFinite(p.n) && p.n > 0).map((p) => {
+      const q = { n: p.n, time: num(p.time), tMed: num(p.tMed == null ? p.time : p.tMed), tLo: num(p.tLo), tHi: num(p.tHi), ops: num(p.ops), space: num(p.space), samples: Array.isArray(p.samples) ? p.samples.slice(0, 100).map(num) : [num(p.time)] };
+      for (const k of ["opsPerN", "opsSe", "spaceSe", "timeSe"]) if (Number.isFinite(p[k])) q[k] = p[k];
+      return q;
+    });
+    series.push({ key: String.fromCharCode(65 + i), label: String(s.label || "Series " + (i + 1)).slice(0, 120), amortized: !!s.amortized, points, skipped: [] });
+    if (["auto", "manual", "none", "builtin"].includes(s.counting)) Object.assign(series[i], { counting: s.counting, tracksSpace: s.tracksSpace !== false });
+  }
+  const id = /^[A-Za-z0-9_-]{1,80}$/.test(r.id) ? r.id : genId();
+  return Object.assign({}, r, { id, title: String(r.title || "Imported run").slice(0, 200), createdAt: num(r.createdAt) || Date.now(), results: { series, engineVersion: String(r.results.engineVersion || "") } });
 }
 
 // ---- backends: a tiny async key/value interface ----
@@ -85,13 +105,22 @@ export function idbBackend(dbName = "complexity-bench", storeName = "runs") {
   };
 }
 
-// Feature-test down the chain. Never throws.
+// Use the first backend that ACTUALLY works. IndexedDB can exist and still refuse to open (private
+// windows, blocked storage), so probe with a real read before trusting it. Never throws.
+export function fallbackBackend(candidates) {
+  let chosen = null;
+  const pick = () => (chosen = chosen || (async () => {
+    for (const make of candidates) { try { const b = make(); await b.getAll(); return b; } catch { /* try the next one */ } }
+    return memoryBackend();
+  })());
+  const via = (m) => async (...a) => (await pick())[m](...a);
+  return { get name() { return "auto"; }, get: via("get"), set: via("set"), getAll: via("getAll"), remove: via("remove"), clear: via("clear") };
+}
 export function pickBackend() {
-  try { if (typeof indexedDB !== "undefined" && indexedDB) return idbBackend(); } catch { /* fall through */ }
-  try {
-    if (typeof localStorage !== "undefined" && localStorage) { const t = "gb:probe"; localStorage.setItem(t, "1"); localStorage.removeItem(t); return localStorageBackend(); }
-  } catch { /* fall through */ }
-  return memoryBackend();
+  return fallbackBackend([
+    () => { if (typeof indexedDB === "undefined" || !indexedDB) throw new Error("no indexedDB"); return idbBackend(); },
+    () => { const t = "gb:probe"; localStorage.setItem(t, "1"); localStorage.removeItem(t); return localStorageBackend(); }
+  ]);
 }
 
 export function createStore(backend) {
@@ -107,7 +136,9 @@ export function createStore(backend) {
     async get(id) { const r = await backend.get(id); return r ? migrate(r) : null; },
     async remove(id) { try { await backend.remove(id); return true; } catch { return false; } },
     async exportAll() { return JSON.stringify({ schema: CURRENT_SCHEMA, exportedFrom: APP_VERSION, runs: await this.list() }); },
-    async importAll(json) { const data = JSON.parse(json); let n = 0; for (const r of (data.runs || [])) { try { await backend.set(r.id, migrate(r)); n++; } catch { /* skip */ } } return n; }
+    // An import never overwrites a run that is already here: a clashing id gets a new one.
+    // An import never overwrites a run that is already here: a clashing id gets a new one.
+    async importAll(json) { const data = JSON.parse(json); let n = 0; for (const raw of (Array.isArray(data.runs) ? data.runs : [])) { try { const r = sanitizeRecord(migrate(raw)); if (!r) continue; if (await backend.get(r.id)) r.id = genId(); await backend.set(r.id, r); n++; } catch { /* skip */ } } return n; }
   };
 }
 

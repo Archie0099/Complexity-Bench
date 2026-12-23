@@ -45,10 +45,10 @@ export const sorting = {
   "selection-sort": {
     name: "Selection sort", category: "Sorting",
     expected: "O(n²)", expectedKey: "n2", spaceExpected: "O(1)", spaceKey: "1",
-    mutates: true, distAware: false,
+    mutates: true, distAware: true,
     note: "Repeatedly selects the minimum of the unsorted suffix. Input-insensitive - always exactly n(n-1)/2 comparisons.",
     sizes: [100, 200, 400, 800, 1600, 3200],
-    gen(n, dist, rng) { return makeArray(n, "random", rng); },
+    gen(n, dist, rng) { return makeArray(n, dist, rng); },
     run(input, { count }) {
       const a = input, n = a.length;
       for (let i = 0; i < n - 1; i++) {
@@ -176,6 +176,27 @@ export const sorting = {
       for (let v = 0; v < k; v++) { while (cnt[v]-- > 0) { count(); out[idx++] = v; } }
       free(k); free(n);
       return out;
+    }
+  },
+
+  "radix-sort": {
+    name: "Radix sort (LSD, base 256)", category: "Sorting",
+    expected: "O(n)", expectedKey: "n", spaceExpected: "O(n)", spaceKey: "n",
+    mutates: false, distAware: true,
+    note: "Sorts by one byte at a time, least significant first: four counting passes over 32-bit integers, whatever n is. Linear, because it never compares two items.",
+    sizes: [2000, 4000, 8000, 16000, 32000, 64000, 128000],
+    gen(n, dist, rng) { return makeArray(n, dist, rng); },
+    run(input, { count, alloc, free }) {
+      const n = input.length; let from = input.slice(), to = new Array(n); alloc(2 * n + 256);
+      for (let shift = 0; shift < 32; shift += 8) {
+        const start = new Array(257).fill(0);
+        for (let i = 0; i < n; i++) { count(); start[((from[i] >>> shift) & 255) + 1]++; }
+        for (let b = 0; b < 256; b++) start[b + 1] += start[b];
+        for (let i = 0; i < n; i++) { count(); to[start[(from[i] >>> shift) & 255]++] = from[i]; }
+        const t = from; from = to; to = t;
+      }
+      free(2 * n + 256);
+      return from;
     }
   }
 };

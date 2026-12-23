@@ -52,12 +52,12 @@ export function assertSelfContained(html) {
 
   // The only network host allowed anywhere in the document is the Anthropic API (the AI layer).
   const hosts = new Set();
-  for (const m of html.matchAll(/https?:\/\/([^/\s"'`)]+)/g)) hosts.add(m[1]);
+  for (const m of html.matchAll(/https?:\/\/([^/\s"'`);]+)/g)) hosts.add(m[1]);
   for (const h of hosts) if (h !== "api.anthropic.com") throw new Error(`unexpected network host in bundle: ${h} (only api.anthropic.com is allowed)`);
 }
 
 // Produce the final HTML document WITHOUT writing it (pure). The drift guard re-runs this and
-// compares the result byte-for-byte against the committed dist, so any stale source - engine, app,
+// compares the result byte-for-byte against the committed index.html, so any stale source - engine, app,
 // CSS, or the HTML scaffold - is caught, not just the worker engine.
 export function renderHtml() {
   const app = bundle(path.join(SRC, "ui", "controller.js"));

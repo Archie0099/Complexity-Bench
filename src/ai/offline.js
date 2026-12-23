@@ -1,47 +1,24 @@
-// Deterministic, offline insight generator. This is BOTH the default (no API key) AND the safety
-// net (no network / refusal / error). It is pure (no DOM, no network), never throws, and never
-// names a growth class different from the measured verdict - it only ever reports facts.series[].classLabel
-// as THE class. Unit-tested under Node.
+// The deterministic explanation: always available, no key, no network, never throws. It names only the
+// measured class (facts.series[].classLabel) as THE class. This is both the default and the fallback.
 
-function aiNum(v) {
-  if (!isFinite(v)) return "∞";
-  const a = Math.abs(v);
-  if (a >= 1e12) return (v / 1e12).toFixed(1) + "T";
-  if (a >= 1e9) return (v / 1e9).toFixed(1) + "B";
-  if (a >= 1e6) return (v / 1e6).toFixed(1) + "M";
-  if (a >= 1e3) return (v / 1e3).toFixed(1) + "k";
-  return String(Math.round(v * 100) / 100);
+const aiWord = { ops: ["operations", "grew"], time: ["the time taken", "grew"], space: ["the memory used", "grew"] };
+function aiTimes(r) { if (!isFinite(r)) return "beyond counting"; const v = r >= 100 ? Math.round(r).toLocaleString("en-US") : r >= 10 ? String(Math.round(r)) : String(Number(r.toFixed(1))); return v + "×"; }
+
+function aiAbout(s, metric) {
+  if (s.note) return `${s.label}: ${s.classLabel === "—" ? "no growth class yet" : s.classLabel}, because ${s.note}.`;
+  const [noun] = aiWord[metric] || aiWord.ops, out = [];
+  if (s.about) out.push(s.about);
+  if (s.growthRatio && isFinite(s.growthRatio.yRatio)) out.push(`Here n went up ${aiTimes(s.growthRatio.nRatio)} and ${noun} went up ${aiTimes(s.growthRatio.yRatio)}, which is the mark of ${s.classLabel}.`);
+  else out.push(`It was measured as ${s.classLabel}.`);
+  if (s.amortizedPerOp) out.push(`Shared out over the operations, each costs ${s.amortizedPerOp} on average.`);
+  if (s.expected && s.agreement === "diff") out.push(`The textbook says ${s.expected}, so look at the input shape and the range of sizes.`);
+  return out.join(" ");
 }
-function aiRatio(r) { if (!isFinite(r)) return "∞"; return r >= 10 ? String(Math.round(r)) : r.toFixed(1); }
 
 export function offlineInsight(facts) {
-  if (!facts || !facts.series || !facts.series.length) return "Run a benchmark to see an explanation of the measured growth.";
-  const noun = facts.metric === "ops" ? "operations" : facts.metric === "time" ? "time" : "memory";
-  const lines = [];
-  facts.series.forEach((s) => {
-    let line = `${s.label}: measured ${noun} grow like ${s.classLabel} (empirical exponent k≈${(s.k ?? 0).toFixed(2)}`;
-    if (s.kCI && isFinite(s.kCI[0])) line += `, 95% CI ${s.kCI[0].toFixed(2)}-${s.kCI[1].toFixed(2)}`;
-    line += `; ${Math.round((s.confidence || 0) * 100)}% model confidence).`;
-    if (s.expected) {
-      if (s.agreement === "agree") line += ` That matches the textbook ${s.expected}.`;
-      else if (s.agreement === "close") line += ` That is one class away from the textbook ${s.expected} - neighbouring classes are hard to separate empirically.`;
-      else line += ` That differs from the textbook ${s.expected}; the input shape or the size range is the likely cause.`;
-    }
-    if (s.growthRatio && isFinite(s.growthRatio.yRatio)) line += ` Across the range the input grew ${aiRatio(s.growthRatio.nRatio)}× and ${noun} grew ${aiRatio(s.growthRatio.yRatio)}× - the fingerprint of ${s.classLabel}.`;
-    if (s.amortizedPerOp) line += ` Spread over the operations, each one is ${s.amortizedPerOp} amortized.`;
-    if (s.betweenClasses) line += ` The data actually prefers a free exponent of ${(s.freeK ?? s.k ?? 0).toFixed(2)}, so the true growth may sit between named classes.`;
-    if (s.forecast) {
-      line += ` At n=${aiNum(s.forecast.atN)} expect ≈ ${aiNum(s.forecast.value)}${facts.metric === "time" ? " ms" : ""}${s.forecast.intractable ? " (intractable)" : ""}`;
-      if (s.forecast.usedFree) line += ` (extrapolated with the measured exponent, not the named class)`;
-      line += ".";
-    }
-    lines.push(line);
-  });
-  if (facts.compare) {
-    const c = facts.compare;
-    if (c.scalesBetter && c.scalesBetter !== "tie") { const w = c.scalesBetter === "A" ? facts.series[0] : facts.series[1]; if (w) lines.push(`${w.label} scales better - it has the lower measured exponent.`); }
-    if (c.crossN) lines.push(`The two series cross over near n=${aiNum(c.crossN)}.`);
-  }
-  lines.push("This is measured behaviour - strong evidence of the growth class, not a formal proof.");
-  return lines.join(" ");
+  if (!facts || !facts.series || !facts.series.length) return "Run something to see it explained.";
+  const list = facts.series, sameAlgorithm = list.length > 1 && list.every((s) => s.about && s.about === list[0].about);
+  if (sameAlgorithm) return list[0].about + "\n\nSame code, different inputs: " + list.map((s) => `${s.label.toLowerCase()} gives ${s.classLabel}`).join(", ") + ".";
+  if (list.length > 1) return list.map((s) => `${s.label} (${s.classLabel}). ${s.about || s.note || ""}`.trim()).join("\n\n");
+  return aiAbout(list[0], facts.metric);
 }

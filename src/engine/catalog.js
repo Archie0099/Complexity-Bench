@@ -12,6 +12,7 @@ export function getCatalog() {
       category: A.category,
       expected: A.expected,
       expectedKey: A.expectedKey,
+      expectedShape: A.expectedShape == null ? null : A.expectedShape,   // the k of an n^k class, or the b of a bⁿ one
       spaceExpected: A.spaceExpected,
       spaceKey: A.spaceKey,
       mutates: !!A.mutates,

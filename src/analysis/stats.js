@@ -15,6 +15,11 @@ export function mad(a) {
   return median(a.map((x) => Math.abs(x - m)));
 }
 
+// Two-sided 95% Student-t critical value. With 6 sizes there are only 4 degrees of freedom, where the
+// familiar 1.96 is badly optimistic (the true value is 2.78).
+const T95 = [NaN, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086];
+export function t95(df) { return df < 1 ? Infinity : df < T95.length ? T95[df] : 1.96 + 2.4 / df; }
+
 // Quantile of an already-sorted array (linear interpolation).
 export function quantileSorted(sorted, q) {
   if (!sorted.length) return NaN;
